@@ -8,11 +8,87 @@ import { createPcmRingEngine } from '../scripts/experiments/pcm-sink.worklet.mjs
 import { voiceDevPlugin } from '../server/voiceDevPlugin.ts';
 import { createVoiceLease } from '../server/voiceLease.ts';
 import { AgentDriverEngine } from '../src/engine/agentDriver.ts';
+import { AgentHostAdapter } from '../src/engine/agentHostAdapter.ts';
 import { HostRenderFrame, stepAgentDriverInto } from '../src/hooks/renderLoopCore.ts';
 import { createDefaultParams } from '../src/types/live2d.ts';
 import { bridge, until } from './agentPlaybackBridge.mjs';
 
 const dt = 1 / 60;
+
+function stateCommand(driver, payload) {
+  driver.handleRawServerMessage(JSON.stringify({ type: 'state', requestId: crypto.randomUUID(), payload }));
+}
+
+test('state appearance waits for installation, merges patches and ignores obsolete or failed loads', async t => {
+  const loads = [], applied = [];
+  let rig = 'initial';
+  const driver = new AgentDriverEngine({
+    role: 'studio',
+    prepareCharacter(id, signal) {
+      if (id === 'installed') {
+        rig = id;
+        return true;
+      }
+      const ready = Promise.withResolvers();
+      loads.push({ ...ready, signal });
+      return ready.promise;
+    },
+    onExpression: expression => applied.push([rig, expression]),
+    onProps: props => applied.push([rig, props]),
+  });
+  t.after(() => driver.dispose());
+  stateCommand(driver, { characterId: 'first', expression: 'stale', props: { hat: true } });
+  stateCommand(driver, { characterId: 'second', expression: 'smile', props: { hat: false } });
+  stateCommand(driver, { state: 'listening', expression: 'calm', props: { bow: true } });
+  assert.equal(driver.getSemanticState(), 'listening');
+  assert.equal(loads[0].signal.aborted, true);
+  loads[0].resolve(true);
+  await loads[0].promise;
+  assert.deepEqual(applied, []);
+  rig = 'second';
+  loads[1].resolve(true);
+  await loads[1].promise;
+  assert.deepEqual(applied, [['second', 'calm'], ['second', { hat: false, bow: true }]]);
+  stateCommand(driver, { characterId: 'missing', expression: 'stale' });
+  loads[2].resolve(false);
+  await loads[2].promise;
+  assert.equal(applied.length, 2);
+  stateCommand(driver, { characterId: 'installed', expression: 'happy', props: { hat: true } });
+  assert.deepEqual(applied.slice(2), [['installed', 'happy'], ['installed', { hat: true }]]);
+  stateCommand(driver, { characterId: 'late', expression: 'stale' });
+  driver.dispose();
+  assert.equal(loads[3].signal.aborted, true);
+  loads[3].resolve(true);
+  await loads[3].promise;
+  assert.equal(applied.length, 4);
+});
+
+test('a real host keeps state appearance persistent and aborts an unfinished switch when a clip starts', async t => {
+  const loads = [];
+  const host = new AgentHostAdapter({
+    requestCharacter: (id, revision, signal) => loads.push({ id, revision, signal }),
+    readCanvas: () => null,
+    readCapabilities: () => ({ role: 'pet', characterId: 'first', availableCharacters: [], expressions: [], props: [] }),
+  });
+  const driver = new AgentDriverEngine({
+    role: 'pet', prepareCharacter: host.prepareCharacter, releaseClip: signal => host.releaseClip(signal),
+    onExpression: host.onExpression, onProps: host.onProps, getCapabilities: host.getCapabilities,
+  });
+  t.after(() => driver.dispose());
+  stateCommand(driver, { characterId: 'first', expression: 'calm', props: { bow: true } });
+  assert.deepEqual(host.appearance.persistent, {});
+  assert.ok(host.markInstalled(loads[0].revision));
+  await Promise.resolve();
+  const expected = { expression: 'calm', props: { bow: true } };
+  assert.deepEqual(host.appearance, { persistent: expected, clip: null });
+  stateCommand(driver, { characterId: 'second', expression: 'stale' });
+  driver.handleRawServerMessage(JSON.stringify({ type: 'perform', requestId: 'clip', playbackId: 'clip',
+    payload: { version: 1, characterId: 'first', durationSec: 1, expression: 'alert' } }));
+  assert.equal(loads[1].signal.aborted, true);
+  assert.equal(host.markInstalled(loads[1].revision), false);
+  await Promise.resolve();
+  assert.deepEqual(host.appearance, { persistent: expected, clip: { expression: 'alert' } });
+});
 
 async function duplex(t, role = 'studio') {
   const { base, connect, status, sockets } = await bridge(t);

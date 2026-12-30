@@ -3,24 +3,26 @@ import { createWorkletPcmPlayout } from './pcm-playout.mjs';
 const LIVE_LIMIT_SEC = 25;
 const runningTask = task => ['proposed', 'approved', 'running'].includes(task.status);
 
-// Give the operator time to revise the first inspection in the simulated conversation.
-async function inspectDemoRig(inspect, spec, context) {
-  const result = await inspect(spec, context);
-  if (spec.taskId === 'A') {
-    await new Promise(resolve => {
-      context.signal.throwIfAborted();
-      const timer = setTimeout(resolve, 15000);
-      context.signal.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, { once: true });
+export async function readVoiceHealth(fetch = globalThis.fetch) {
+  if (!fetch) return null;
+  try {
+    const response = await fetch('/api/voice/health', {
+      cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(500),
     });
+    if (!response.ok) return null;
+    const health = await response.json();
+    return health?.ok === false ? null : health;
+  } catch {
+    // Standalone bridges can omit health. The socket still enforces ownership.
+    return null;
   }
-  return result;
 }
 
 export function createLiveSession({
   engine, hostHooks = {}, mode = 'sim', maxDurationSec = mode === 'sim' ? 300 : LIVE_LIMIT_SEC,
   origin = globalThis.location?.origin, WebSocket = globalThis.WebSocket, AudioContext = globalThis.AudioContext,
   fetch = globalThis.fetch, mediaDevices = globalThis.navigator?.mediaDevices,
-  executeTask, onChange = () => {},
+  probeHealth = () => readVoiceHealth(fetch), onChange = () => {},
 } = {}) {
   const url = new URL('/ws/voice', origin);
   if (!['http:', 'https:'].includes(url.protocol) || !['sim', 'moss-live'].includes(mode) ||
@@ -44,13 +46,15 @@ export function createLiveSession({
   const ready = Promise.withResolvers();
   const disconnected = Promise.withResolvers();
   let socket, source, player, stream, microphone, capture, deadline, handshake;
-  let turn, pending, revision, starting, stopping, tasks;
-  const active = () => !!state.sessionId && !lifetime.signal.aborted;
+  let turn, pending, revision, starting, stopping;
+  let leaseEpoch = 0, leaseActive = false;
+  const active = () => leaseActive && !lifetime.signal.aborted;
   const notify = () => onChange(getTelemetry());
   function getTelemetry() {
     const tasks = [...updates.values()];
-    return structuredClone({ ...state, tasks, activeTasks: tasks.filter(runningTask),
-      mouthRms: player?.sampleMouth()?.rms ?? 0 });
+    return structuredClone({ ...state, tasks, activeTasks: active() ? tasks.filter(runningTask) : [],
+      audioContextState: source?.ctx.state ?? null, leaseEpoch, leaseActive,
+      mouthRms: active() ? player?.sampleMouth()?.rms ?? 0 : 0 });
   }
   function send(message) {
     if (socket?.readyState !== 1) return false;
@@ -58,56 +62,32 @@ export function createLiveSession({
     return true;
   }
 
-  function onTaskEvent({ type, task }) {
-    if (type === 'task-late-result-ignored') state.lateResults++;
-    if (task.revision >= (updates.get(task.taskId)?.revision ?? 0)) updates.set(task.taskId, task);
-    if (active() && type === 'task-running') {
-      send({ action: 'session.thinking.append', delegation_id: task.taskId, event_id: crypto.randomUUID(),
-        content: 'Inspecting the default character rig.' });
-    }
-    if (active() && type === 'task-settled') tasks.deliver(task.taskId, task.revision, send);
-    notify();
-  }
   function approveTask(id) {
-    const task = tasks?.getTask(id);
-    return active() && task && tasks.approveTask(id, task.revision);
+    const task = updates.get(id);
+    return active() && task?.status === 'proposed' && send({ type: 'task:approve', taskId: id, revision: task.revision });
   }
   function cancelTask(id) {
-    const task = tasks?.getTask(id);
+    const task = updates.get(id);
     if (!active() || !task || !runningTask(task)) return false;
-    void tasks.cancelTask(id);
-    return send({ type: 'task:cancel', taskId: id });
+    return send({ type: 'task:cancel', taskId: id, revision: task.revision });
   }
   function reviseTask(nextSpec = {}) {
     const old = [...updates.values()].find(task => runningTask(task) && (!sim || task.taskId === 'A'));
     if (!active() || !old || revision) return false;
-    if (sim) {
-      // Freeze local delivery immediately. Only the peer can create delegation B.
-      revision = { from: old.taskId, objective: nextSpec.objective };
-      void tasks.cancelTask(old.taskId);
-      return send({ action: 'sim.control', cue: 'revise' });
-    }
-    const next = tasks.reviseTask(old.taskId, { taskId: old.taskId,
+    const sent = send({ type: 'task:revise', taskId: old.taskId,
       objective: nextSpec.objective ?? old.objective, idempotencyKey: nextSpec.idempotencyKey ?? crypto.randomUUID() });
-    return !!approveTask(next.taskId);
-  }
-  function delegation(data) {
-    const taskId = data.delegation.id;
-    const spec = { taskId, objective: data.objective, idempotencyKey: data.event_id };
-    if (sim && taskId === 'B' && revision) {
-      tasks.reviseTask(revision.from, { ...spec, objective: revision.objective ?? spec.objective });
-      revision = null;
-    } else tasks.proposeTask(spec);
-    if (sim) approveTask(taskId);
+    if (sent) revision = old;
+    return sent;
   }
 
   function focus(x, y) {
     if (!active() || !hostHooks.setFocusPoint || !hostHooks.getViewRevision) return false;
     const viewRevision = hostHooks.getViewRevision();
     if (!Number.isSafeInteger(viewRevision) || viewRevision < 0) return false;
-    const point = { space: 'client-css', viewRevision,
-      x: Math.round((globalThis.innerWidth ?? 1000) * (1 + x) / 2),
-      y: Math.round((globalThis.innerHeight ?? 600) * (1 - y) / 2) };
+    const rect = hostHooks.getViewportRect?.() ?? globalThis.document?.querySelector?.('canvas')?.getBoundingClientRect?.();
+    const point = { space: 'client-css', viewRevision, ttlMs: 8000,
+      x: Math.round((rect?.left ?? rect?.x ?? 0) + (rect?.width ?? globalThis.innerWidth ?? 1000) * (1 + x) / 2),
+      y: Math.round((rect?.top ?? rect?.y ?? 0) + (rect?.height ?? globalThis.innerHeight ?? 600) * (1 - y) / 2) };
     hostHooks.setFocusPoint(point);
     state.focus = point;
     notify();
@@ -130,8 +110,9 @@ export function createLiveSession({
       signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(3000)]),
       body: JSON.stringify({ version: 1, target: 'primary', requestId, ...payload }),
     });
+    if (!response.ok) return false;
     const receipt = await response.json();
-    return response.ok && receipt.ok === true && receipt.requestId === requestId &&
+    return receipt.ok === true && receipt.requestId === requestId &&
       receipt.target === 'primary' && receipt.deliveredTo === 1;
   }
   async function triggerSilentGesture(gesture = 'nod') {
@@ -140,6 +121,7 @@ export function createLiveSession({
     const peak = gesture === 'nod' ? -14 : 12;
     const ok = await post('perform', { track: 'gesture', mode: 'queue', durationSec: 0.42,
       keyframes: [0, 0.17, 0.42].map((t, i) => ({ t, params: { [axis]: i === 1 ? peak : 0 } })) });
+    if (!active()) return false;
     if (ok) state.gestures++;
     else state.lastError = 'AVATAR_ACTION_UNCONFIRMED';
     notify();
@@ -214,29 +196,46 @@ export function createLiveSession({
         sourceRate: 48000, bytes: raw, encoding: 's16le' })) throw new Error('PCM_REJECTED');
       return;
     }
-    const { type, action, data, code, sessionId } = JSON.parse(raw);
+    const msg = JSON.parse(raw);
+    const { type, action, data, code, sessionId } = msg;
     if (action === 'session.closed') {
       state.lastUsage = data.usage ?? null;
       void stop(false);
       return;
     }
     if (type === 'voice:closing') return void stop(false);
+    if (lifetime.signal.aborted) return;
+    if (type === 'voice:lease_lost') {
+      leaseActive = false;
+      state.lastError = 'LEASE_LOST';
+      return void stop();
+    }
     if (type === 'voice:error') {
+      revision = null;
       state.lastError = code;
+      if (msg.usage) state.lastUsage = msg.usage;
       if (!state.sessionId) return fail(code);
       notify();
       return;
     }
-    if (lifetime.signal.aborted) return;
     if (type === 'voice:ready' && !state.sessionId) {
       clearTimeout(handshake);
+      leaseEpoch = msg.leaseEpoch ?? 1;
+      leaseActive = true;
+      if (msg.maxDurationSec) state.maxDurationSec = msg.maxDurationSec;
       state.sessionId = sessionId;
       state.status = 'ready';
       if (sim) pulse();
       else microphone.connect(capture);
       ready.resolve(getTelemetry());
-    } else if (action === 'response.audio.started') {
-      if (turn?.playing || !player.startTurn({ sessionId: state.sessionId, connectionEpoch: 1, leaseEpoch: 1,
+    } else if (type === 'task:snapshot') {
+      const { task, lateResults } = msg;
+      if (Number.isSafeInteger(lateResults)) state.lateResults = Math.max(state.lateResults, lateResults);
+      if (task.revision >= (updates.get(task.taskId)?.revision ?? 0)) updates.set(task.taskId, task);
+      if (revision?.taskId === task.taskId && (task.revision > revision.revision || !runningTask(task))) revision = null;
+    } else if (!active()) return;
+    else if (action === 'response.audio.started') {
+      if (turn?.playing || !player.startTurn({ sessionId: state.sessionId, connectionEpoch: 1, leaseEpoch,
         generation: ++state.generation, runId: data.run_id, turnId: data.turn_id })) throw new Error('PCM_BUSY');
       turn = { run_id: data.run_id, turn_id: data.turn_id, playing: true };
       Object.assign(state, { status: 'speaking', playedAudioMs: null, ackedChunks: 0,
@@ -252,9 +251,6 @@ export function createLiveSession({
       state.heardText = state.transcript;
     } else if (action?.startsWith('output.transcript.') && matches(data)) state.transcript = data.text;
     else if (action === 'response.function_call_arguments.done') void tool(data);
-    else if (action === 'session.delegation.created') delegation(data);
-    else if (action === 'session.delegation.cancelled') void tasks.cancelTask(data.delegation_id);
-    else if (action === 'session.commentary.appended') tasks.acknowledge(data);
     notify();
   }
 
@@ -269,14 +265,23 @@ export function createLiveSession({
     notify();
     const attach = (ctx, owns) => ({ ctx, owns, sample: () => player?.sampleMouth() ?? null,
       cancel: () => { void stop(); } });
-    source = engine ? engine.attachDevPcmSource(attach) : attach(new AudioContext(), () => true);
+    source = engine ? engine.attachDevPcmSource(attach, { hasOutputLease: () => leaseActive })
+      : attach(new AudioContext(), () => true);
     const { ctx, owns } = source;
-    if (!owns()) throw new Error('AUDIO_BUSY');
-    const [, { createTaskController, inspectLocalRig }] = await Promise.all([ctx.resume(), import('./task-controller.mjs')]);
+    if (!owns()) return fail('AUDIO_OUTPUT_BUSY');
+    const checking = probeHealth();
+    try { await ctx.resume(); }
+    catch (error) {
+      if (error.name === 'NotAllowedError') return fail('AUDIO_GESTURE_REQUIRED');
+      throw error;
+    }
+    if (ctx.state !== 'running') return fail('AUDIO_GESTURE_REQUIRED');
+    const health = await checking;
     lifetime.signal.throwIfAborted();
-    tasks = createTaskController({ onEvent: onTaskEvent,
-      execute: executeTask ?? (sim ? inspectDemoRig.bind(null, inspectLocalRig) : inspectLocalRig) });
-    const output = await createWorkletPcmPlayout(ctx, { ownsOutput: owns, onReceipt: receipt });
+    if (!sim && health?.liveConfigured === false) return fail('MISSING_API_KEY');
+    if (health?.occupied) return fail('VOICE_SESSION_OCCUPIED');
+    if (health?.lease?.kind === 'finite' || !owns()) return fail('AUDIO_OUTPUT_BUSY');
+    const output = await createWorkletPcmPlayout(ctx, { ownsOutput: () => owns() && leaseActive, onReceipt: receipt });
     if (lifetime.signal.aborted) return output.dispose();
     player = output;
     if (!sim) {
@@ -331,6 +336,7 @@ export function createLiveSession({
   async function teardown(hangup) {
     clearTimeout(deadline);
     clearTimeout(handshake);
+    leaseActive = false;
     lifetime.abort();
     if (state.status !== 'error') state.status = 'closing';
     if (starting) ready.reject(new Error(state.lastError ?? 'SESSION_CLOSED'));
@@ -343,7 +349,6 @@ export function createLiveSession({
     }
     stream?.getTracks().forEach(track => track.stop());
     invalidateCoGaze();
-    const cancelled = [...updates.values()].filter(runningTask).map(task => tasks.cancelTask(task.taskId));
     notify();
     await cut;
     if (hangup) send({ action: 'session.close' });
@@ -356,7 +361,6 @@ export function createLiveSession({
       await disconnected.promise;
       clearTimeout(timeout);
     }
-    await Promise.all(cancelled);
     if (state.status !== 'error') state.status = 'closed';
     notify();
     return getTelemetry();

@@ -1,5 +1,5 @@
 import { createLabPanel } from './lab-panel.mjs';
-import { createLiveSession } from './live-session.mjs';
+import { createLiveSession, readVoiceHealth } from './live-session.mjs';
 import { createLocalRigTask } from './local-rig-task.mjs';
 import { createVoiceReplay } from './voice-replay.mjs';
 
@@ -75,6 +75,7 @@ export function mountVoiceLab(engine, getPetPreviewUrl, hostHooks = {}) {
   let bytes, source, current, timer;
   let checking = false;
   let mode = 'offline', live;
+  let health = null, healthRequest = 0, notice = null;
   let demoId = hostHooks.getPreferredDemoCharacter?.() === 'ai-claude-work' ? 'ai-claude-work' : 'default';
   const resolveDemoId = async () => {
     if (demoId !== 'default') return demoId;
@@ -86,8 +87,11 @@ export function mountVoiceLab(engine, getPetPreviewUrl, hostHooks = {}) {
     } catch { /* fallback to default in single-pack mode */ }
     return demoId;
   };
-  const getTelemetry = () => live?.getTelemetry() ?? { mode, status: 'idle', generation: 0, ackedChunks: 0,
-    playedAudioMs: null, evidenceTier: 'unknown', heardText: '', activeTasks: [], lastUsage: null };
+  const getTelemetry = () => {
+    const snapshot = live?.getTelemetry() ?? { mode, status: 'idle', generation: 0, ackedChunks: 0,
+      playedAudioMs: null, evidenceTier: 'unknown', heardText: '', activeTasks: [], lastUsage: null };
+    return { ...snapshot, notice, health };
+  };
   const invalidate = () => live?.invalidateCoGaze() ?? false;
   const liveActions = {
     getTelemetry,
@@ -123,8 +127,25 @@ export function mountVoiceLab(engine, getPetPreviewUrl, hostHooks = {}) {
     onClose: close,
   });
 
+  async function refreshHealth() {
+    const request = ++healthRequest;
+    const result = await readVoiceHealth();
+    if (!closed && request === healthRequest) {
+      health = result;
+      panel.updateLive(getTelemetry());
+    }
+    return result;
+  }
+  void refreshHealth();
+
   function selectMode(next) {
-    if (closed || mode === next || !['idle', 'closed', 'error'].includes(getTelemetry().status)) return;
+    if (closed || mode === next) return;
+    if (!['idle', 'closed', 'error'].includes(getTelemetry().status)) {
+      notice = 'MODE_SWITCH_REQUIRES_STOP';
+      panel.updateLive(getTelemetry());
+      return;
+    }
+    notice = null;
     if (current) stop('stopped');
     mode = next;
     live = undefined;
@@ -140,9 +161,14 @@ export function mountVoiceLab(engine, getPetPreviewUrl, hostHooks = {}) {
       engine.detachDevPcmSource(source);
       source = undefined;
     }
-    const session = createLiveSession({ engine, hostHooks, mode,
+    notice = null;
+    const session = createLiveSession({ engine, mode, probeHealth: refreshHealth,
+      hostHooks: { getViewportRect: () => document.querySelector('canvas')?.getBoundingClientRect() ?? null, ...hostHooks },
       onChange(snapshot) {
-        if (!closed && session === live) panel.updateLive(snapshot);
+        if (closed || session !== live) return;
+        if (['closing', 'closed', 'error'].includes(snapshot.status)) notice = null;
+        panel.updateLive({ ...snapshot, notice, health });
+        if (snapshot.status === 'closed') void refreshHealth();
       },
     });
     live = session;

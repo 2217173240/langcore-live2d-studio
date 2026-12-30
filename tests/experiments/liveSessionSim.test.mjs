@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import { setTimeout as wait } from 'node:timers/promises';
 import test from 'node:test';
 import { WebSocket } from 'ws';
-import { createVoiceBridgeServer } from '../../server/voiceSession.ts';
+import { createVoiceBridgeServer, mountVoiceBridge } from '../../server/voiceSession.ts';
+import { browserTest } from '../helpers/browser.mjs';
 import { createMossLiveSimServer } from '../../scripts/experiments/moss-live-sim-server.mjs';
 import { createLiveSession } from '../../scripts/experiments/live-session.mjs';
 import { createPcmRingEngine } from '../../scripts/experiments/pcm-sink.worklet.mjs';
-import { inspectLocalRig } from '../../scripts/experiments/task-controller.mjs';
+import { createVoiceLease } from '../../server/voiceLease.ts';
 
 async function until(read) {
   const deadline = Date.now() + 3000;
@@ -55,10 +56,53 @@ class AudioDevice extends EventTarget {
   getOutputTimestamp() { return { contextTime: this.currentTime, performanceTime: 1 }; }
 }
 
+let labBridge;
+browserTest('the lab shows live prerequisites and keeps the active mode with a localized stop notice',
+  async (t, { page, origin, httpServer }) => {
+    labBridge = await mountVoiceBridge(httpServer, { mode: 'sim', apiKey: '', maxDurationSec: 19 });
+    t.after(() => labBridge());
+    assert.equal(typeof labBridge.handleHealth, 'function', 'the shared bridge must expose voice health');
+    await page.goto(origin + '/?mode=manual&voiceLab=1');
+    await page.locator('#voice-lab summary').click();
+    const sim = page.locator('[data-voice-mode="sim"]');
+    const live = page.locator('[data-voice-mode="moss-live"]');
+    const start = page.locator('[data-voice-action="startSession"]');
+    const alert = page.locator('.lab-session [role="alert"]');
+    await sim.click();
+    await page.locator('.lab-health').filter({ hasText: 'Live key missing · Live up to 19s · Output free' }).waitFor();
+    await page.waitForFunction(async () => (await (await fetch('/api/agent/status')).json()).primaryClientId);
+    await start.click();
+    await page.waitForFunction(() => window.__live2dVoiceLab.getTelemetry().leaseActive);
+    await live.click();
+    assert.equal(await sim.getAttribute('aria-pressed'), 'true');
+    assert.equal(await page.evaluate(() => window.__live2dVoiceLab.getTelemetry().notice), 'MODE_SWITCH_REQUIRES_STOP');
+    const notices = new Set();
+    for (const lang of ['en', 'zh-CN', 'zh-TW', 'ja', 'ko']) {
+      await page.evaluate(lang => { document.documentElement.lang = lang; }, lang);
+      const message = await alert.innerText();
+      assert.ok(message && !message.includes('MODE_SWITCH_REQUIRES_STOP'));
+      notices.add(message);
+      assert.match(await page.locator('.lab-health').innerText(), /19/);
+    }
+    assert.equal(notices.size, 5);
+    await page.locator('[data-voice-action="stopSession"]').click();
+    await start.waitFor();
+    await live.click();
+    assert.equal(await live.getAttribute('aria-pressed'), 'true');
+    await start.click();
+    await alert.filter({ hasText: 'MOSS API' }).waitFor();
+    assert.equal(await page.evaluate(() => window.__live2dVoiceLab.getTelemetry().lastError), 'MISSING_API_KEY');
+  }, { middleware(req, res, next) {
+    if (!labBridge.handleHealth(req, res)) next();
+  } });
+
 test('duplex sim drives the mouth, keeps speech through tools, truncates on barge-in and delivers only B', async t => {
   const sim = await createMossLiveSimServer({ requireAuth: true });
   t.after(() => sim.close());
-  const bridge = await createVoiceBridgeServer({ mode: 'sim', upstreamUrl: sim.url, maxDurationSec: 25 });
+  const voiceLease = createVoiceLease();
+  const previous = voiceLease.acquire('finite', 'finite');
+  voiceLease.release(previous.clientId, previous.epoch);
+  const bridge = await createVoiceBridgeServer({ mode: 'sim', upstreamUrl: sim.url, maxDurationSec: 25, voiceLease });
   t.after(() => bridge.close());
   const original = globalThis.AudioWorkletNode;
   globalThis.AudioWorkletNode = OutputNode;
@@ -68,16 +112,13 @@ test('duplex sim drives the mouth, keeps speech through tools, truncates on barg
   });
   const controls = [], posts = [], focus = [];
   const ctx = new AudioDevice();
-  let source, ws, viewRevision = 8, legacy = false;
-  const release = Promise.withResolvers();
-  let signalA;
+  let source, ws, viewRevision = 8, hasOutputLease;
   const options = {
     origin: bridge.origin,
     WebSocket: class extends WebSocket {
       constructor(url) {
         assert.equal(url, bridge.url + '?mode=sim&avatarDispatch=client');
-        super(legacy ? bridge.url : url, { origin: bridge.origin });
-        this.on('error', error => { legacy = error.message === 'Unexpected server response: 404'; });
+        super(url, { origin: bridge.origin });
         ws = this;
       }
       send(message) {
@@ -86,41 +127,36 @@ test('duplex sim drives the mouth, keeps speech through tools, truncates on barg
       }
     },
     engine: {
-      attachDevPcmSource(create) { return source = create(ctx, () => !!source); },
+      attachDevPcmSource(create, options) {
+        hasOutputLease = options.hasOutputLease;
+        assert.equal(hasOutputLease(), false);
+        return source = create(ctx, () => !!source);
+      },
       detachDevPcmSource(current) {
         assert.equal(current, source);
         source = null;
         current.cancel();
       },
     },
-    hostHooks: { setFocusPoint: value => focus.push(value), getViewRevision: () => viewRevision },
+    hostHooks: { setFocusPoint: value => focus.push(value), getViewRevision: () => viewRevision,
+      getViewportRect: () => ({ left: 80, top: 30, width: 400, height: 200 }) },
     async fetch(path, options) {
+      if (path === '/api/voice/health') return fetch(bridge.origin + path, options);
       const body = JSON.parse(options.body);
       posts.push({ path, body });
       return Response.json({ ok: true, requestId: body.requestId, target: body.target, deliveredTo: 1 });
     },
-    async executeTask(spec, context) {
-      const result = await inspectLocalRig(spec, context);
-      if (spec.taskId === 'A') {
-        signalA = context.signal;
-        await release.promise;
-      }
-      return { ...result, revision: spec.revision };
-    },
   };
-  let session = createLiveSession(options);
-  t.after(async () => { release.resolve(); await session.stop(); });
+  const session = createLiveSession(options);
+  t.after(() => session.stop());
   assert.equal(session.start(), session.start());
-  const ready = await session.start().catch(async error => {
-    // Only the pre-query loopback fixture has a bare, simulator-pinned route.
-    if (!legacy) throw error;
-    await session.stop();
-    t.diagnostic('Legacy simulator route. Browser tool results are checked at the socket boundary.');
-    session = createLiveSession(options);
-    return session.start();
-  });
+  const ready = await session.start();
   const telemetry = session.getTelemetry;
   assert.equal(ready.status, 'ready');
+  assert.equal(ready.audioContextState, 'running');
+  assert.equal(ready.leaseEpoch, 2);
+  assert.equal(ready.maxDurationSec, 25);
+  assert.equal(hasOutputLease(), true);
   assert.equal(ready.sessionId, sim.sessions[0].sessionId);
   assert.equal(controls[0].type, 'voice:start');
   const log = sim.sessions[0];
@@ -129,7 +165,8 @@ test('duplex sim drives the mouth, keeps speech through tools, truncates on barg
   const generation = telemetry().generation;
   assert.ok(node.render(9600).some(sample => Math.abs(sample) > 0.05));
   assert.ok(source.sample().rms > 0.05);
-  await until(() => signalA && telemetry().gestures === 1 && focus.length);
+  await until(() => telemetry().activeTasks.some(t => t.taskId === 'A' && t.status === 'running') &&
+    telemetry().gestures === 1 && focus.length && controls.filter(m => m.type === 'tool:result').length === 3);
   assert.ok(posts.some(({ path, body }) => path === '/api/agent/state' && body.expression === 'smile'));
   const gesture = posts.find(({ path }) => path === '/api/agent/perform').body;
   assert.equal(gesture.version, 1);
@@ -137,11 +174,9 @@ test('duplex sim drives the mouth, keeps speech through tools, truncates on barg
   assert.equal(gesture.speech, undefined);
   assert.ok(gesture.keyframes.some(frame => frame.params.ParamAngleY < 0));
   assert.equal(controls.filter(m => m.type === 'tool:result' && m.output.dispatched).length, 3);
-  if (!legacy) {
-    await until(() => log.received.filter(m => m.action === 'response.create').length === 3);
-    assert.equal(log.received.filter(m => m.item?.type === 'function_call_output' &&
-      JSON.parse(m.item.output).dispatched).length, 3);
-  }
+  await until(() => log.received.filter(m => m.action === 'response.create').length === 3);
+  assert.equal(log.received.filter(m => m.item?.type === 'function_call_output' &&
+    JSON.parse(m.item.output).dispatched).length, 3);
   assert.ok(await session.triggerSilentGesture());
   assert.equal(focus.at(-1).viewRevision, 8);
   viewRevision++;
@@ -149,6 +184,7 @@ test('duplex sim drives the mouth, keeps speech through tools, truncates on barg
   const left = focus.at(-1);
   assert.equal(left.viewRevision, 9);
   assert.equal(left.space, 'client-css');
+  assert.deepEqual([left.x, left.y, left.ttlMs], [120, 105, 8000]);
   assert.ok(session.setCoGazeTarget(2));
   assert.ok(focus.at(-1).x > left.x);
   session.invalidateCoGaze();
@@ -157,6 +193,7 @@ test('duplex sim drives the mouth, keeps speech through tools, truncates on barg
   assert.equal(source.sample().generation, generation);
   assert.ok(node.render(12000).some(sample => sample !== 0));
   assert.equal(telemetry().ackedChunks, 1);
+  assert.equal(controls.find(m => m.type === 'playout:receipt').receipt.leaseEpoch, ready.leaseEpoch);
   const cut = session.triggerBargeIn();
   assert.equal(session.triggerBargeIn(), cut);
   assert.deepEqual(node.gate, { value: 0, at: ctx.currentTime });
@@ -172,24 +209,25 @@ test('duplex sim drives the mouth, keeps speech through tools, truncates on barg
     { action: 'playback.chunk.completed', run_id: 'run_1', turn_id: 'turn_1', chunk_id: 'chunk_1' },
     { action: 'playback.stopped', run_id: 'run_1', turn_id: 'turn_1', played_audio_ms: 50 },
   ]);
-  assert.equal(signalA.aborted, false);
   assert.deepEqual(telemetry().activeTasks.map(task => [task.taskId, task.status]), [['A', 'running']]);
-  assert.ok(session.reviseTask({ objective: 'Count the default rig textures' }));
+  const spec = { objective: 'Count the default rig textures', idempotencyKey: crypto.randomUUID() };
+  assert.ok(session.reviseTask(spec));
   assert.equal(session.reviseTask(), false);
-  assert.equal(signalA.aborted, true);
+  assert.deepEqual(controls.at(-1), { type: 'task:revise', taskId: 'A', ...spec });
   await until(() => telemetry().tasks.some(task => task.taskId === 'B' && task.delivery === 'acknowledged'));
-  release.resolve();
   await until(() => telemetry().lateResults === 1);
+  assert.equal(telemetry().tasks.find(task => task.taskId === 'B').revision, 2);
+  assert.equal(controls.some(m => /session\.(thinking|commentary)\.append/.test(m.action ?? m.type)), false);
   assert.deepEqual(log.appends.map(m => [m.action, m.delegation_id]), [
     ['session.thinking.append', 'A'], ['session.thinking.append', 'B'], ['session.commentary.append', 'B'],
   ]);
   const result = JSON.parse(log.appends.at(-1).content);
-  assert.equal(result.revision, 2);
   assert.ok(result.textures > 0);
   const stop = session.stop();
   assert.equal(session.stop(), stop);
   const final = await stop;
-  if (!legacy) assert.equal(final.lastError, null);
+  assert.equal(hasOutputLease(), false);
+  assert.equal(final.lastError, null);
   assert.equal(final.status, 'closed');
   assert.deepEqual(final.lastUsage, log.sent.find(m => m.action === 'session.closed').data.usage);
   assert.equal(final.lastUsage.total_duration_ms, 2400);
@@ -200,6 +238,97 @@ test('duplex sim drives the mouth, keeps speech through tools, truncates on barg
   assert.equal(node.closed, true);
   assert.equal(node.connected, false);
   assert.deepEqual(final.activeTasks, []);
+});
+
+test('server revocation cuts the gate and drops the mouth lease before disconnect', async t => {
+  const voiceLease = createVoiceLease();
+  const bridge = await createVoiceBridgeServer({ mode: 'sim', voiceLease });
+  t.after(() => bridge.close());
+  const original = globalThis.AudioWorkletNode;
+  globalThis.AudioWorkletNode = OutputNode;
+  t.after(() => {
+    if (original) globalThis.AudioWorkletNode = original;
+    else delete globalThis.AudioWorkletNode;
+  });
+  const ctx = new AudioDevice();
+  const observed = [], controls = [];
+  let hasOutputLease;
+  const session = createLiveSession({
+    origin: bridge.origin,
+    WebSocket: class extends WebSocket {
+      constructor(url) { super(url, { origin: bridge.origin }); }
+      send(frame) {
+        if (typeof frame === 'string') controls.push(JSON.parse(frame));
+        super.send(frame);
+      }
+    },
+    engine: {
+      attachDevPcmSource(create, options) {
+        hasOutputLease = options.hasOutputLease;
+        return create(ctx, () => true);
+      },
+      detachDevPcmSource(source) { source.cancel(); },
+    },
+    fetch: (path, init) => fetch(bridge.origin + path, init),
+    onChange(snapshot) {
+      const proposal = snapshot.activeTasks.find(task => task.status === 'proposed');
+      if (proposal) session.approveTask(proposal.taskId);
+      if (snapshot.lastError === 'LEASE_LOST') {
+        observed.push([snapshot.status, hasOutputLease(), ctx.node.gate?.value, snapshot.mouthRms]);
+      }
+    },
+  });
+  t.after(() => session.stop());
+  await session.start();
+  assert.equal(voiceLease.current()?.epoch, session.getTelemetry().leaseEpoch);
+  await until(() => ctx.node?.ring.getSnapshot().queuedFrames > 0 && session.getTelemetry().activeTasks[0]?.status === 'running');
+  assert.ok(session.cancelTask('A'));
+  await until(() => session.getTelemetry().activeTasks.length === 0);
+  assert.deepEqual(controls.filter(frame => frame.type?.startsWith('task:')), [
+    { type: 'task:approve', taskId: 'A', revision: 1 },
+    { type: 'task:cancel', taskId: 'A', revision: 1 },
+  ]);
+  ctx.node.render(9600);
+  assert.ok(session.getTelemetry().mouthRms > 0);
+  assert.equal(hasOutputLease(), true);
+  voiceLease.revoke('handoff');
+  await until(() => session.getTelemetry().status === 'closed');
+  assert.deepEqual(observed[0], ['closing', false, 0, 0]);
+  assert.equal(session.getTelemetry().lastError, 'LEASE_LOST');
+  assert.equal(ctx.node.closed, true);
+});
+
+test('preconditions fail before opening the microphone or socket and preserve the exact error', async () => {
+  for (const [code, health] of [
+    ['MISSING_API_KEY', { liveConfigured: false }],
+    ['VOICE_SESSION_OCCUPIED', { occupied: true }],
+    ['AUDIO_OUTPUT_BUSY', { lease: { kind: 'finite' } }],
+    ['AUDIO_GESTURE_REQUIRED', {}],
+  ]) {
+    let requests = 0, opened = 0, closed = 0;
+    const session = createLiveSession({
+      mode: 'moss-live', origin: 'http://127.0.0.1',
+      AudioContext: class extends AudioDevice {
+        async resume() { this.state = code === 'AUDIO_GESTURE_REQUIRED' ? 'suspended' : 'running'; }
+        async close() { closed++; }
+      },
+      fetch(path, { signal }) {
+        assert.equal(path, '/api/voice/health');
+        assert.ok(signal instanceof AbortSignal);
+        requests++;
+        return Response.json({ ok: true, ...health });
+      },
+      mediaDevices: { getUserMedia() { opened++; } },
+      WebSocket: class { constructor() { opened++; } },
+    });
+    await assert.rejects(session.start(), { message: code });
+    const final = await session.stop();
+    assert.equal(final.lastError, code);
+    assert.equal(final.leaseEpoch, 0);
+    assert.equal(requests, 1);
+    assert.equal(opened, 0);
+    assert.equal(closed, 1);
+  }
 });
 
 test('live budget is bounded and hanging up during mic permission retires a late stream before connecting', async () => {

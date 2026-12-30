@@ -131,6 +131,11 @@
   text-underline-offset: 3px;
 }
 #voice-lab .lab-error { color: var(--md-sys-color-error); }
+#voice-lab .lab-health {
+  margin-block: 4px 8px;
+  font-size: 11px;
+  color: var(--md-sys-color-on-surface-variant);
+}
 
 #voice-lab .lab-live {
   margin-bottom: 6px;

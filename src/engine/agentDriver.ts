@@ -294,6 +294,9 @@ export class AgentDriverEngine {
   private startingClip = false;
   private startingClipReq: QueuedClip | null = null;
   private characterLoad: AbortController | null = null;
+  private stateAppearanceSeq = 0;
+  private stateCharacterLoad: AbortController | null = null;
+  private pendingStateAppearance: AgentStateRequest | null = null;
   private cancelFrameWait?: () => void;
   private paused = false;
   private queue: QueuedClip[] = [];
@@ -304,6 +307,7 @@ export class AgentDriverEngine {
   private firstFrameAfterResume = false;
   private sharedAudioCtx: AudioContext | null = null;
   private devPcmSource: DevPcmMouthSource | null = null;
+  private devPcmLease?: () => boolean;
   private devPcmPrimary = false;
   private devPcmGeneration: number | null = null;
   private readonly pcmMouth = { ...VISEME_SHAPES.REST };
@@ -421,7 +425,8 @@ export class AgentDriverEngine {
 
   /** Opt-in experiment only. Reuses this driver's audio device and frame loop. */
   public attachDevPcmSource<T extends DevPcmMouthSource>(
-    create: (ctx: AudioContext, ownsOutput: () => boolean) => T
+    create: (ctx: AudioContext, ownsOutput: () => boolean) => T,
+    options?: { hasOutputLease?: () => boolean }
   ): T {
     if (!import.meta.env?.DEV || this.disposed || this.devPcmSource) {
       throw new Error('PCM stream source is unavailable');
@@ -429,7 +434,9 @@ export class AgentDriverEngine {
     const ctx = this.getOrCreateAudioContext();
     if (!ctx) throw new Error('Web Audio unavailable');
     let source: T;
-    source = create(ctx, () => this.devPcmSource === source && this.ownsDevPcmOutput());
+    // The local device must be resumable before voice:ready grants the remote lease.
+    source = create(ctx, () => this.devPcmSource === source && this.ownsLocalPcmOutput());
+    this.devPcmLease = options?.hasOutputLease;
     this.devPcmSource = source;
     return source;
   }
@@ -437,10 +444,15 @@ export class AgentDriverEngine {
   public detachDevPcmSource(source: DevPcmMouthSource): void {
     if (this.devPcmSource !== source) return;
     this.devPcmSource = null;
+    this.devPcmLease = undefined;
     source.cancel();
   }
 
   private ownsDevPcmOutput(): boolean {
+    return this.ownsLocalPcmOutput() && (this.devPcmLease?.() ?? true);
+  }
+
+  private ownsLocalPcmOutput(): boolean {
     return !this.disposed && !this.paused && this.devPcmPrimary &&
       (this.devPcmSource?.hasOutputLease?.() ?? true) &&
       !(this.startingClipReq?.audibleOwner && !this.startingClipReq.speechInterrupted) &&
@@ -773,10 +785,12 @@ export class AgentDriverEngine {
 
   public dispose(): void {
     this.disposed = true;
+    this.cancelStateCharacterLoad();
     this.cancelFrameWait?.();
     this.hooks.clearRecordingFrame?.();
     this.devPcmSource?.cancel();
     this.devPcmSource = null;
+    this.devPcmLease = undefined;
     this.reconnectPaused = false;
     this.clipSeq += 1;
     this.characterLoad?.abort();
@@ -960,28 +974,69 @@ export class AgentDriverEngine {
     }
   }
 
-  private applyAppearance(payload: AgentStateRequest, signal?: AbortSignal): boolean | Promise<boolean> {
-    let ready: boolean | Promise<boolean> = true;
-    const id = typeof payload.characterId === 'string' && payload.characterId || undefined;
-    if (this.hooks.prepareCharacter && (id || signal)) {
-      ready = this.hooks.prepareCharacter(id, signal);
-      if (!ready) return false;
-    } else if (id) {
-      this.hooks.onCharacter?.(id);
-    }
+  private applyAppearance(payload: AgentStateRequest, signal?: AbortSignal, notify = false): void {
     if (typeof payload.expression === 'string' && payload.expression) {
       this.hooks.onExpression?.(payload.expression, signal);
     }
     if (isPlainRecord(payload.props) && Object.keys(payload.props).length > 0) {
       this.hooks.onProps?.(payload.props as Record<string, boolean>, signal);
-      // Report updated prop visibility right after React flushes
-      this.scheduleCapabilitiesNotify();
+      notify = true;
     }
-    return ready;
+    if (notify) this.scheduleCapabilitiesNotify();
+  }
+
+  private cancelStateCharacterLoad(): void {
+    this.stateAppearanceSeq++;
+    const load = this.stateCharacterLoad;
+    this.stateCharacterLoad = null;
+    this.pendingStateAppearance = null;
+    load?.abort();
+  }
+
+  private applyStateAppearance(payload: AgentStateRequest): void {
+    const id = typeof payload.characterId === 'string' && payload.characterId;
+    const pending = this.pendingStateAppearance;
+    if (!id || pending?.characterId === id) {
+      if (!pending) return this.applyAppearance(payload);
+      // Appearance-only patches follow the selected rig while it is loading.
+      if (payload.expression) pending.expression = payload.expression;
+      if (payload.props) pending.props = { ...pending.props, ...payload.props };
+      return;
+    }
+    this.cancelStateCharacterLoad();
+    if (!this.hooks.prepareCharacter) {
+      this.hooks.onCharacter?.(id);
+      return this.applyAppearance(payload);
+    }
+    const seq = this.stateAppearanceSeq;
+    const load = this.stateCharacterLoad = new AbortController();
+    this.pendingStateAppearance = { ...payload };
+    const finish = (installed: boolean) => {
+      if (this.disposed || load.signal.aborted || seq !== this.stateAppearanceSeq) return;
+      const patch = this.pendingStateAppearance;
+      this.pendingStateAppearance = null;
+      this.stateCharacterLoad = null;
+      // The adapter uses a signal for its installation waiter. State edits are persistent.
+      this.hooks.releaseClip?.(load.signal);
+      if (installed && patch) this.applyAppearance(patch, undefined, true);
+    };
+    let ready: boolean | Promise<boolean>;
+    try {
+      ready = this.hooks.prepareCharacter(id, load.signal);
+    } catch (error) {
+      finish(false);
+      throw error;
+    }
+    if (typeof ready === 'boolean') finish(ready);
+    else void ready.then(finish, error => {
+      if (load.signal.aborted) return;
+      finish(false);
+      console.error('State character preparation failed', error);
+    });
   }
 
   private applyStateCommand(requestId: string, payload: AgentStateRequest): void {
-    this.applyAppearance(payload);
+    this.applyStateAppearance(payload);
     const clearParams = payload.params === null;
     const hasValidParams = isPlainRecord(payload.params);
     if (payload.state || hasValidParams || clearParams) {
@@ -1032,6 +1087,7 @@ export class AgentDriverEngine {
 
   private async startClip(queued: QueuedClip, reusePendingRig = false): Promise<void> {
     if (this.disposed || this.paused) return;
+    this.cancelStateCharacterLoad();
     const seq = ++this.clipSeq;
     this.startingClip = true;
     this.startingClipReq = queued;
@@ -1041,8 +1097,14 @@ export class AgentDriverEngine {
     let clip: ActiveClip | null = null;
     try {
       const prepare = () => {
-        if (this.hooks.prepareCharacter) this.characterLoad = new AbortController();
-        return this.applyAppearance(payload, this.characterLoad?.signal);
+        let ready: boolean | Promise<boolean> = true;
+        if (this.hooks.prepareCharacter) {
+          this.characterLoad = new AbortController();
+          ready = this.hooks.prepareCharacter(payload.characterId, this.characterLoad.signal);
+        } else if (payload.characterId) this.hooks.onCharacter?.(payload.characterId);
+        // Clip-scoped patches are buffered by the host through installation.
+        if (ready) this.applyAppearance(payload, this.characterLoad?.signal);
+        return ready;
       };
       // Claim the interrupted clip's in-flight rig before asynchronous speech preparation.
       const pendingRig = reusePendingRig ? prepare() : undefined;

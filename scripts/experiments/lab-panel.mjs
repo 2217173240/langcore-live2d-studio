@@ -91,7 +91,14 @@ const liveCopy = {
     approve: 'Approve rig check', cancel: 'Cancel task', invalidateCoGaze: 'Invalidate View (Scroll)',
     targets: ['Left Code', 'Center Card', 'Right Console'],
     simInfo: 'Local counting demo with a background rig check. No microphone or credits.',
-    liveInfo: 'Sends microphone audio through the local proxy to MOSS. Paid session, up to 25 seconds.',
+    liveInfo: 'Paid session. Microphone audio goes to MOSS through the local proxy.',
+    keyReady: 'Live key set', keyMissing: 'Live key missing', limit: 'Live up to {s}s',
+    outputFree: 'Output free', outputBusy: 'Output busy', outputHere: 'Output reserved here', unknown: 'Voice status unavailable',
+    MODE_SWITCH_REQUIRES_STOP: 'Stop this session before switching modes.',
+    AUDIO_GESTURE_REQUIRED: 'Click Start Session again to enable audio.',
+    MISSING_API_KEY: 'Set the MOSS API key on the server to use Live.',
+    VOICE_SESSION_OCCUPIED: 'End the other voice session first.',
+    AUDIO_OUTPUT_BUSY: 'Stop other audio playback first.', LEASE_LOST: 'Audio control lost. Session stopped.',
     fields: ['Status', 'Generation', 'Chunks acknowledged', 'Partial chunk (ms)', 'Evidence', 'Heard', 'Active tasks', 'Usage'],
     idle: 'Idle', connecting: 'Connecting', ready: 'Ready', speaking: 'Speaking', interrupted: 'Interrupted',
     closing: 'Closing', closed: 'Closed', error: 'Session failed', failed: 'Action failed',
@@ -103,7 +110,14 @@ const liveCopy = {
     approve: '批准检查角色模型', cancel: '取消任务', invalidateCoGaze: '模拟滚动使视图失效',
     targets: ['左侧代码', '中间卡片', '右侧控制台'],
     simInfo: '本地模拟数数，同时检查角色模型。无需麦克风，不扣费。',
-    liveInfo: '麦克风音频将通过本地代理发送至 MOSS。付费会话最长 25 秒。',
+    liveInfo: '付费会话。麦克风音频将通过本地代理发送至 MOSS。',
+    keyReady: '实时密钥已配置', keyMissing: '实时密钥未配置', limit: '实时上限 {s} 秒',
+    outputFree: '输出空闲', outputBusy: '输出占用中', outputHere: '本会话占用输出', unknown: '暂时无法获取语音状态',
+    MODE_SWITCH_REQUIRES_STOP: '请先结束当前会话，再切换模式。',
+    AUDIO_GESTURE_REQUIRED: '请再次点击“开始会话”以启用音频。',
+    MISSING_API_KEY: '请在服务器配置 MOSS API 密钥后再使用实时模式。',
+    VOICE_SESSION_OCCUPIED: '请先结束其他语音会话。',
+    AUDIO_OUTPUT_BUSY: '请先停止其他音频播放。', LEASE_LOST: '已失去音频输出权限，会话已结束。',
     fields: ['状态', '播放代次', '已确认音频块', '当前块已播毫秒', '播放依据', '已听文本', '进行中任务', '用量回执'],
     idle: '未开始', connecting: '连接中', ready: '已就绪', speaking: '说话中', interrupted: '已打断',
     closing: '结束中', closed: '已结束', error: '会话失败', failed: '操作失败',
@@ -115,7 +129,14 @@ const liveCopy = {
     approve: '核准檢查角色模型', cancel: '取消任務', invalidateCoGaze: '模擬捲動使視圖失效',
     targets: ['左側程式碼', '中央卡片', '右側主控台'],
     simInfo: '本機模擬數數，同時檢查角色模型。無需麥克風，不扣費。',
-    liveInfo: '麥克風音訊將透過本機代理送至 MOSS。付費對話最長 25 秒。',
+    liveInfo: '付費對話。麥克風音訊將透過本機代理送至 MOSS。',
+    keyReady: '即時金鑰已設定', keyMissing: '即時金鑰未設定', limit: '即時上限 {s} 秒',
+    outputFree: '輸出可用', outputBusy: '輸出使用中', outputHere: '本次對話使用輸出', unknown: '暫時無法取得語音狀態',
+    MODE_SWITCH_REQUIRES_STOP: '請先結束目前的對話，再切換模式。',
+    AUDIO_GESTURE_REQUIRED: '請再次點選「開始對話」以啟用音訊。',
+    MISSING_API_KEY: '請先在伺服器設定 MOSS API 金鑰，再使用即時模式。',
+    VOICE_SESSION_OCCUPIED: '請先結束其他語音對話。',
+    AUDIO_OUTPUT_BUSY: '請先停止其他音訊播放。', LEASE_LOST: '已失去音訊輸出權限，對話已結束。',
     fields: ['狀態', '播放代次', '已確認音訊區塊', '目前區塊已播毫秒', '播放依據', '已聽文字', '進行中任務', '用量回條'],
     idle: '尚未開始', connecting: '連線中', ready: '已就緒', speaking: '說話中', interrupted: '已打斷',
     closing: '結束中', closed: '已結束', error: '對話失敗', failed: '操作失敗',
@@ -127,7 +148,14 @@ const liveCopy = {
     approve: 'モデル確認を承認', cancel: 'タスクを中止', invalidateCoGaze: 'スクロールで視点を解除',
     targets: ['左のコード', '中央のカード', '右のコンソール'],
     simInfo: 'ローカルで数を読み上げながらモデルを確認します。マイク不要、無料です。',
-    liveInfo: 'マイク音声をローカルプロキシ経由で MOSS に送信します。有料で最長 25 秒です。',
+    liveInfo: '有料です。マイク音声をローカルプロキシ経由で MOSS に送信します。',
+    keyReady: 'Live キー設定済み', keyMissing: 'Live キー未設定', limit: 'Live 最長 {s} 秒',
+    outputFree: '出力可能', outputBusy: '出力使用中', outputHere: 'この会話で出力中', unknown: '音声の状態を取得できません',
+    MODE_SWITCH_REQUIRES_STOP: '現在の会話を終了してからモードを切り替えてください。',
+    AUDIO_GESTURE_REQUIRED: '「会話を開始」をもう一度押して音声を有効にしてください。',
+    MISSING_API_KEY: 'Live を使うにはサーバーに MOSS API キーを設定してください。',
+    VOICE_SESSION_OCCUPIED: '先に他の音声会話を終了してください。',
+    AUDIO_OUTPUT_BUSY: '先に他の音声再生を停止してください。', LEASE_LOST: '音声出力権を失ったため、会話を終了しました。',
     fields: ['状態', '再生世代', '確認済みチャンク', '現在の再生量（ms）', '再生の根拠', '再生済みの文', '実行中のタスク', '利用量'],
     idle: '待機中', connecting: '接続中', ready: '準備完了', speaking: '発話中', interrupted: '中断',
     closing: '終了処理中', closed: '終了', error: '接続失敗', failed: '操作失敗',
@@ -139,7 +167,14 @@ const liveCopy = {
     approve: '모델 검사 승인', cancel: '작업 취소', invalidateCoGaze: '스크롤로 시선 해제',
     targets: ['왼쪽 코드', '가운데 카드', '오른쪽 콘솔'],
     simInfo: '로컬에서 숫자를 세며 모델을 검사합니다. 마이크 없이 무료로 실행됩니다.',
-    liveInfo: '마이크 오디오가 로컬 프록시를 통해 MOSS로 전송됩니다. 유료 대화는 최대 25초입니다.',
+    liveInfo: '유료 대화입니다. 마이크 오디오가 로컬 프록시를 통해 MOSS로 전송됩니다.',
+    keyReady: 'Live 키 설정됨', keyMissing: 'Live 키 미설정', limit: 'Live 최대 {s}초',
+    outputFree: '출력 가능', outputBusy: '출력 사용 중', outputHere: '현재 대화에서 출력 중', unknown: '음성 상태를 확인할 수 없습니다',
+    MODE_SWITCH_REQUIRES_STOP: '현재 대화를 종료한 후 모드를 전환하세요.',
+    AUDIO_GESTURE_REQUIRED: '오디오를 켜려면 ‘대화 시작’을 다시 누르세요.',
+    MISSING_API_KEY: 'Live를 사용하려면 서버에 MOSS API 키를 설정하세요.',
+    VOICE_SESSION_OCCUPIED: '다른 음성 대화를 먼저 종료하세요.',
+    AUDIO_OUTPUT_BUSY: '다른 오디오 재생을 먼저 중지하세요.', LEASE_LOST: '오디오 출력 권한을 잃어 대화를 종료했습니다.',
     fields: ['상태', '재생 세대', '확인된 청크', '현재 청크 재생량(ms)', '재생 근거', '재생된 텍스트', '진행 중인 작업', '사용량'],
     idle: '대기 중', connecting: '연결 중', ready: '준비 완료', speaking: '발화 중', interrupted: '중단됨',
     closing: '종료 중', closed: '종료됨', error: '대화 실패', failed: '작업 실패',
@@ -176,6 +211,7 @@ export function createLabPanel({ onFile, onPlay, onCut, onCheck, onCancel, onClo
         </div>
         <div class="lab-session" hidden>
           <p class="lab-notice"></p>
+          <p class="lab-health" role="status"></p>
           <button type="button" data-voice-action="selectDemo"></button>
           <div class="lab-actions">
             <button type="button" data-voice-action="startSession"></button>
@@ -248,7 +284,7 @@ export function createLabPanel({ onFile, onPlay, onCut, onCheck, onCancel, onClo
   let liveLabels;
 
   function renderLive() {
-    const { mode, status, activeTasks, lastError, focus } = snapshot;
+    const { mode, status, activeTasks, lastError, focus, health, leaseActive, notice } = snapshot;
     const offline = mode === 'offline';
     const running = !['idle', 'closed', 'error'].includes(status);
     const ready = ['ready', 'speaking', 'interrupted'].includes(status);
@@ -258,10 +294,14 @@ export function createLabPanel({ onFile, onPlay, onCut, onCheck, onCancel, onClo
     for (const tab of modes) {
       const selected = tab.dataset.voiceMode === mode;
       tab.setAttribute('aria-pressed', String(selected));
-      tab.disabled = running && !selected;
     }
     if (offline) return;
     find('.lab-notice').textContent = mode === 'sim' ? liveLabels.simInfo : liveLabels.liveInfo;
+    const output = leaseActive ? liveLabels.outputHere :
+      health?.occupied || health?.lease ? liveLabels.outputBusy : liveLabels.outputFree;
+    const conditions = health ? [health.liveConfigured ? liveLabels.keyReady : liveLabels.keyMissing,
+      liveLabels.limit.replace('{s}', health.maxLiveDurationSec), output] : [liveLabels.unknown];
+    find('.lab-health').textContent = conditions.join(' · ');
     controls.selectDemo.disabled = !canSelect || running;
     controls.startSession.hidden = running;
     controls.stopSession.hidden = !running;
@@ -273,8 +313,9 @@ export function createLabPanel({ onFile, onPlay, onCut, onCheck, onCancel, onClo
     controls.cancel.hidden = !activeTasks.length;
     for (const target of targets) target.disabled = !ready || !canFocus;
     controls.invalidateCoGaze.disabled = !focus;
-    alert.hidden = !lastError;
-    alert.textContent = lastError ? liveLabels.failed + ' · ' + lastError : '';
+    const issue = notice ?? lastError;
+    alert.hidden = !issue;
+    alert.textContent = issue ? liveLabels[issue] ?? liveLabels.failed + ' · ' + issue : '';
     for (const key of fields) {
       const cell = find(`[data-field="${key}"]`);
       let value = snapshot[key];
@@ -297,7 +338,7 @@ export function createLabPanel({ onFile, onPlay, onCut, onCheck, onCancel, onClo
     } catch (error) {
       if (snapshot.status === 'closing' || snapshot.status === 'closed') return;
       alert.hidden = false;
-      alert.textContent = liveLabels.failed + (snapshot.lastError ? ' · ' + snapshot.lastError : '');
+      alert.textContent = liveLabels[snapshot.lastError] ?? liveLabels.failed;
       console.error('Voice lab action failed', error);
     }
   }

@@ -233,10 +233,16 @@ function createBufferSink(ctx, report) {
   };
 }
 
+function scheduleTimeout(callback, delay) {
+  const timer = setTimeout(callback, delay);
+  return () => clearTimeout(timer);
+}
+
 // startTurn 接受完整的六元身份，appendChunk 按原始块接收 samples 或带编码的 bytes。
 // hardCut 同步关闸，返回的 Promise 在音频线程报告切点或证据丢失后结束。
 export async function createWorkletPcmPlayout(ctx, {
   maxQueuedSec = MAX_AHEAD_SEC, ownsOutput = () => true, onReceipt,
+  scheduleCheck = globalThis.window?.petAPI?.schedulePlaybackCheck ?? scheduleTimeout,
 } = {}) {
   const outputRate = ctx.sampleRate;
   if (!Number.isSafeInteger(outputRate) || outputRate <= 0 || !Number.isFinite(maxQueuedSec)
@@ -251,11 +257,12 @@ export async function createWorkletPcmPlayout(ctx, {
 
   function finish(turn, receipt) {
     if (receipt.type !== 'chunkCompleted') {
-      clearTimeout(turn.timeout);
+      turn.cancelCheck?.();
       if (turn.node) {
         // 空轮、正常播完和异常终止也要让 process 返回 false。
         if (!turn.cut) turn.node.port.postMessage({ type: 'cut', generation: turn.generation });
         turn.node.port.onmessage = null;
+        turn.node.port.onmessageerror = null;
         turn.node.onprocessorerror = null;
         turn.node.port.close();
         turn.node.disconnect();
@@ -322,7 +329,7 @@ export async function createWorkletPcmPlayout(ctx, {
         if (!running() && !turn.cutting) void hardCut(turn.generation);
         report(turn, data);
       };
-      node.onprocessorerror = () => lost(turn);
+      node.port.onmessageerror = node.onprocessorerror = () => lost(turn);
       node.connect(ctx.destination);
     } else {
       turn.fallback = createBufferSink(ctx, () => {
@@ -368,10 +375,17 @@ export async function createWorkletPcmPlayout(ctx, {
     turn.cutting = new Promise(resolve => { turn.resolveCut = resolve; });
     turn.rms = 0;
     if (turn.node) {
+      const cutStartedAt = performance.now();
       turn.node.parameters.get('gate').setValueAtTime(0, ctx.currentTime);
       turn.node.port.postMessage({ type: 'cut', generation });
-      // 挂起或已销毁的音频线程可能无法返回边界。
-      turn.timeout = setTimeout(() => lost(turn), 250);
+      // 后台限流可能推迟切点回执。只补查一次，且从关闸时开始计时。
+      turn.cancelCheck = scheduleCheck(() => {
+        if (active !== turn) return;
+        const remaining = 1000 - (performance.now() - cutStartedAt);
+        if (globalThis.document?.hidden && remaining > 0) {
+          turn.cancelCheck = scheduleCheck(() => lost(turn), remaining);
+        } else lost(turn);
+      }, 250);
     } else {
       const data = turn.fallback.collect();
       report(turn, { ...data, cut: { stopOutputFrame: data.renderedThrough } });
