@@ -109,6 +109,8 @@ export interface AgentPerformRequest extends AgentCommandOptions {
   target?: AgentTarget;
   /** `'queue'` appends to FIFO queue (default); `'interrupt'` cancels active clip and plays immediately. */
   mode?: AgentPerformMode;
+  /** `'add'` applies keyframe deltas on top of the current baseline pose instead of overwriting absolute values. */
+  blendMode?: 'set' | 'add';
   /** Optional character pack ID to switch to before playing. */
   characterId?: string;
   /** Optional expression preset ID to apply for this clip. */
