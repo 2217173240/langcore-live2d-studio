@@ -142,6 +142,9 @@ export interface PetWindowGeometry {
   readonly displayBoundsDip: DipBounds;
   readonly scaleFactor: number;
   readonly viewRevision: number;
+  readonly activeWindowId?: string | null;
+  readonly userBusy?: boolean;
+  readonly lastPhysicalInputAt?: number;
 }
 
 export interface PetElectronAPI {

@@ -162,6 +162,8 @@ export interface AgentClientCapabilities {
   /** Can address individual tracks and operations without a global stop. */
   supportsScopedInterrupt?: boolean;
   supportsParallelGesture?: boolean;
+  /** Monotonic local rig installation revision reported by AgentHostAdapter. */
+  rigRevision?: number;
   /** True when this client has paused local playback (e.g. Studio while Desktop Pet owns rendering). */
   paused?: boolean;
 }
@@ -281,6 +283,8 @@ export interface AgentStatusResponse {
   hasPendingAudio?: boolean;
   queueLength: number;
   lastEvent: AgentRuntimeEvent | null;
+  /** Current shared audio output lease across finite clips and MOSS streaming. */
+  voiceLease?: OutputLease | null;
   /** Most recently accepted recording, independent of speech and motion completion. */
   latestRecording?: { requestId: string } & ({ state: 'pending' } | AgentRecordingResult);
 }
