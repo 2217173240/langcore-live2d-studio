@@ -1127,3 +1127,21 @@ test('buildHoloUiFrameCanvas returns a 1x1 transparent canvas when style is none
   assert.equal(canvas.height, 1);
   assert.equal(created.length, 1);
 });
+
+test('exported offline Holo Card shader shares compositeFlatCard with transparent glass support', async () => {
+  const { buildStandaloneHoloCardHtml } = await import('../src/engine/holoCardExport.ts');
+  const { FLAT_CARD_COMPOSITE } = await import('../src/engine/holoCardCompositing.ts');
+
+  const html = buildStandaloneHoloCardHtml({
+    name: 'Clear Flat Card',
+    aspect: 1.4,
+    displayMode: 'flat',
+    transparentAcrylic: true,
+    depth: 1.2,
+    contourGlow: 0.4,
+    foilPower: 1,
+    characterDataUrl: 'data:image/png;base64,AAAA',
+  });
+  assert.ok(html.includes(FLAT_CARD_COMPOSITE.trim()), 'exported shader must embed shared FLAT_CARD_COMPOSITE helper');
+  assert.ok(html.includes('compositeFlatCard(bgRgb,ch,cardMask,u_clear)'), 'flat card pass must forward u_clear to compositeFlatCard');
+});
