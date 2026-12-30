@@ -1649,7 +1649,7 @@ export function PetApp() {
     if (!uv) return;
     const now = performance.now();
     const observation: Observation = {
-      id: crypto.randomUUID(), atMs: Math.round(now), ttlMs: 4000,
+      id: crypto.randomUUID(), atMs: Date.now(), ttlMs: 4000,
       viewRev: hostFrame.getViewRevision(), source: 'pet-contact', silent: false,
       data: { kind: 'contact', phase: 'up', uv, dtMs: Math.max(0, Math.round(now - pending.startedAtMs)) },
     };

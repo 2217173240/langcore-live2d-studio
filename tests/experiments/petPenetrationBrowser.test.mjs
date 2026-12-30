@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { EventEmitter, once } from 'node:events';
 import { createPetBridgeCore } from '../../server/petBridgeCore.ts';
+import { mountVoiceBridge } from '../../server/voiceSession.ts';
 import { PET_AUTO_EXPRESSION_STORAGE_KEY } from '../../src/engine/petAutoExpression.ts';
 import { browserTest } from '../helpers/browser.mjs';
 import { launchPet } from '../helpers/petWindow.mjs';
@@ -153,7 +154,14 @@ async function waitForPetCanvas(page) {
   });
 }
 
-browserTest('Pet taps report contact without drag IPC, and dragging or losing capture cancels contact', async (t, { page, origin }) => {
+let activeVoiceBridge;
+browserTest('Pet taps report contact without drag IPC, and dragging or losing capture cancels contact', async (t, { page, origin, httpServer }) => {
+  activeVoiceBridge = await mountVoiceBridge(httpServer, { mode: 'sim' });
+  t.after(async () => {
+    const bridge = activeVoiceBridge;
+    activeVoiceBridge = undefined;
+    await bridge?.();
+  });
   const { api, win } = await launchPet(t);
   const initial = win.getBounds();
   const gestures = [];
@@ -183,18 +191,23 @@ browserTest('Pet taps report contact without drag IPC, and dragging or losing ca
     assert.equal(await page.evaluate(() =>
       document.querySelector('canvas').parentElement.hasPointerCapture(window.lastPointer)), true);
   };
-  const posted = page.waitForRequest(req => req.url().endsWith('/api/voice/observation'));
+  const responded = page.waitForResponse(res => res.url().endsWith('/api/voice/observation'));
   await down();
   await page.mouse.move(203, 304);
   await page.mouse.up();
-  const request = await posted;
+  const response = await responded;
+  const request = response.request();
   assert.equal(request.method(), 'POST');
+  assert.equal(response.status(), 202);
   assert.deepEqual(gestures, []);
   assert.deepEqual(win.getBounds(), initial);
   const observation = request.postDataJSON();
   assert.equal(observation.source, 'pet-contact');
   assert.equal(observation.silent, false);
   assert.equal(observation.ttlMs, 4000);
+  assert.ok(observation.atMs + observation.ttlMs > Date.now());
+  const health = await (await fetch(origin + '/api/voice/health')).json();
+  assert.equal(health.recentObservations, 1);
   assert.ok(Number.isInteger(observation.viewRev));
   assert.ok(Number.isInteger(observation.data.dtMs) && observation.data.dtMs >= 0);
   assert.deepEqual(observation.data, { kind: 'contact', phase: 'up', uv: [203 / 400, 304 / 600], dtMs: observation.data.dtMs });
@@ -218,6 +231,10 @@ browserTest('Pet taps report contact without drag IPC, and dragging or losing ca
   assert.deepEqual(await page.evaluate(() => window.contacts), [observation]);
   assert.deepEqual(gestures, []);
   assert.deepEqual(errors, []);
+}, {
+  middleware(req, res, next) {
+    if (!activeVoiceBridge?.handleHttp(req, res)) next();
+  },
 });
 
 browserTest('Studio disconnect releases Pet gaze while retaining the auto-expression preference', async (_, { page, origin }) => {
