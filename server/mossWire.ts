@@ -8,6 +8,8 @@ interface WireOptions {
   taggedV1?: boolean;
   expressions?: readonly string[];
   maxToolsPerTurn?: number;
+  memoryContext?: string;
+  enableMemoryTools?: boolean;
 }
 type Run = {
   run_id: string;
@@ -32,7 +34,8 @@ function tool(name: string, description: string, execution_mode: string, propert
   return { type: 'function', name, description, execution_mode, read_only: execution_mode === 'async_query',
     parameters: { type: 'object', properties, required: Object.keys(properties), additionalProperties: false } };
 }
-export function createMossWire({ send, emit, taggedV1 = false, expressions, maxToolsPerTurn = 4 }: WireOptions) {
+export function createMossWire({ send, emit, taggedV1 = false, expressions, maxToolsPerTurn = 4,
+  memoryContext, enableMemoryTools = false }: WireOptions) {
   if (!Number.isSafeInteger(maxToolsPerTurn) || maxToolsPerTurn < 0) throw new RangeError('INVALID_TOOL_LIMIT');
   const presets = expressions && [...new Set(expressions.filter(x => typeof x === 'string' && /^[\w-]{1,64}$/.test(x)))];
   const tools = [
@@ -47,9 +50,22 @@ export function createMossWire({ send, emit, taggedV1 = false, expressions, maxT
     tools.unshift(tool('avatar_express', 'USE FOR: persistent expression presets from the allowed enum. DO NOT USE FOR: transient nods or tilts (avatar_gesture), gaze targets (avatar_look_at), or rig inspection (use delegation).',
       'sync', { expression: { type: 'string', ...(presets && { enum: presets }) } }));
   }
+  if (enableMemoryTools) {
+    tools.push(
+      tool('memory_memorize', 'USE FOR: saving stable long-term user preferences or personal facts within the 100-unit permanent memory budget. DO NOT USE FOR: temporary task scratchpads (task_note), overriding hard system switches/leases, or avatar gestures (avatar_gesture).',
+        'sync', { text: { type: 'string' } }),
+      tool('task_note', 'USE FOR: writing or clearing a numbered scratchpad slot (1..8) bound to an active or paused task; clear an occupied slot before replacing it. DO NOT USE FOR: global preferences (memory_memorize) or host filesystem writes.',
+        'sync', { task_id: { type: 'string' }, slot: { type: 'integer', minimum: 1, maximum: 8 },
+          action: { enum: ['set', 'clear'] }, text: { type: 'string' } }),
+      tool('task_peek', 'USE FOR: reading permanent memory, active/paused tasks, and task notes (pass empty task_id for summary). DO NOT USE FOR: modifying tasks, approving delegations, or listing avatar expressions (avatar_capabilities).',
+        'async_query', { task_id: { type: 'string' } }),
+    );
+  }
   const toolNames = tools.map(t => t.name);
+  const context = memoryContext?.trim();
   const session = {
-    instructions: 'Keep replies brief. Use avatar tools for gestures. Delegate rig inspection for local approval.',
+    instructions: 'Keep replies brief. Use avatar tools for gestures. Delegate rig inspection for local approval.' +
+      (context ? '\n\n' + context : ''),
     scenario: { preset: 'normal' }, tools,
   };
   let toolsUsed = 0;

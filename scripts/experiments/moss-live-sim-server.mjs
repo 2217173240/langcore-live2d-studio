@@ -46,6 +46,7 @@ function validSession(s) {
 function simulate(ws, log, chunkIntervalMs) {
   const session_id = log.sessionId;
   let phase = 'attach', number = 0, current, timer, talking = false, tagged = false, tools;
+  let memoryTurn = 0, pendingMemory = false;
   const tasks = new Map(), events = new Map(), calls = new Map();
   const send = (action, data) => {
     if (ws.readyState !== WebSocket.OPEN) return;
@@ -86,25 +87,41 @@ function simulate(ws, log, chunkIntervalMs) {
       if (action === 'session.commentary.append' && status !== 'in_progress') tasks.set(delegation_id, 'final');
     }
     send(action + 'ed', { type: action + 'ed', client_event_id: event_id, delegation_id });
+    if (pendingMemory && delegation_id === 'A' && action === 'session.thinking.append') memoryTools();
   }
-  function gesture() {
-    for (const [output_index, [name, args]] of commands.entries()) {
+  function callTools(requests, responseId) {
+    for (const [output_index, [name, args]] of requests.entries()) {
       const tool = tools.find(t => t.name === name);
       if (!tool) continue;
       const { execution_mode } = tool;
-      const call_id = 'call_' + number + '_' + output_index;
+      const call_id = 'call_' + responseId.slice('run_'.length) + '_' + output_index;
       const presets = tool.parameters?.properties?.expression?.enum;
       const encoded = JSON.stringify(presets?.length && !presets.includes(args.expression)
         ? { expression: presets[0] } : args);
       calls.set(call_id, 'requested');
       send('response.function_call_arguments.done', {
-        type: 'response.function_call_arguments.done', response_id: current.ids.run_id,
+        type: 'response.function_call_arguments.done', response_id: responseId,
         item_id: 'item_' + call_id, output_index, name, call_id, arguments: encoded,
         ...(execution_mode !== 'sync' && { execution_mode, task_id: 'task_' + call_id, revision: 1,
           arguments_sha256: createHash('sha256').update(encoded).digest('hex') }),
       });
     }
-    delegation('A');
+  }
+  function memoryTools() {
+    // 等待控制器开始执行 A 后再写入笔记，计数场景仍使用独立的轮次编号。
+    if (tools.some(t => t.name === 'task_note') && !tasks.has('A')) {
+      pendingMemory = true;
+      return delegation('A');
+    }
+    pendingMemory = false;
+    const ids = { run_id: 'run_memory_' + ++memoryTurn, turn_id: 'turn_memory_' + memoryTurn };
+    send('response.created', { ...ids, kind: 'tools' });
+    callTools([
+      ['memory_memorize', { text: 'Prefer short answers.' }],
+      ['task_note', { task_id: 'A', slot: 1, action: 'set', text: 'Check rig texture count.' }],
+      ['task_peek', { task_id: 'A' }],
+    ], ids.run_id);
+    send('response.ended', { ...ids, status: 'completed' });
   }
   function nextChunk() {
     if (!current || current.stopping || ws.readyState !== WebSocket.OPEN) return;
@@ -113,7 +130,10 @@ function simulate(ws, log, chunkIntervalMs) {
     send('output.transcript.updated', { ...ids, text: heardText(index * duration) });
     send('response.audio.context', { ...ids, chunk_id: 'chunk_' + index, duration_ms: duration });
     ws.send(tone(index));
-    if (index === 2) gesture();
+    if (index === 2) {
+      callTools(commands, ids.run_id);
+      delegation('A');
+    }
     if (index === words.length) {
       send('response.audio.done', ids);
       send('output.transcript.done', { ...ids, text: words.join('') });
@@ -215,6 +235,7 @@ function simulate(ws, log, chunkIntervalMs) {
     else if (m.action === 'sim.control') {
       switch (m.cue) {
         case 'count': return start();
+        case 'memory-tools': return memoryTools();
         case 'stop-before-first': return start(true);
         case 'barge-in': return stop();
         case 'revise': return revise();

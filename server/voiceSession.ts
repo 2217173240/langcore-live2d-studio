@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { Duplex } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
 import { WebSocket, WebSocketServer } from 'ws';
+import { createCompanionMemoryStore, type CompanionMemoryStore } from './companionMemory.ts';
 import { createMossWire, MAX_OUTPUT_BYTES, type Frame } from './mossWire.ts';
 import { createVoiceLease, type VoiceLease } from './voiceLease.ts';
 // @ts-expect-error 实验模块在 Node 中直接运行，没有单独的类型声明。
@@ -21,6 +22,9 @@ export interface VoiceOptions {
   voiceLease?: VoiceLease;
   getCapabilities?: () => { expressions: string[] } | null;
   simTaskADelayMs?: number;
+  memory?: CompanionMemoryStore;
+  memoryPath?: string | null;
+  enableMemoryTools?: boolean;
 }
 
 const liveBase = 'wss://api.moss.cn/v1/realtime';
@@ -89,7 +93,29 @@ async function primaryExpressions(options: VoiceOptions, origin: string): Promis
   }
 }
 
-function connect(client: WebSocket, options: ConnectionOptions, origin: string, leaseEpoch: number, release: () => void) {
+type MemorySession = {
+  memory: CompanionMemoryStore;
+  broadcastMemory: () => void;
+  cancel?: (externalId: string) => void;
+};
+
+function executeMemoryTool(memory: CompanionMemoryStore, name: string, encoded: string) {
+  const invalid = { ok: false as const, status: 422, error: 'INVALID_TOOL_ARGUMENTS' };
+  let args;
+  try { args = JSON.parse(encoded); } catch { return invalid; }
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return invalid;
+  if (name === 'memory_memorize') return memory.setPermanent({ text: args.text });
+  if (typeof args.task_id !== 'string') return invalid;
+  if (name === 'task_peek') return memory.peek({ taskId: args.task_id });
+  if (args.action !== 'clear' && (args.action !== 'set' || typeof args.text !== 'string' || !args.text.trim())) {
+    return invalid;
+  }
+  return memory.setTaskNote({ taskId: args.task_id, slot: args.slot, text: args.action === 'clear' ? null : args.text });
+}
+
+function connect(client: WebSocket, options: ConnectionOptions, origin: string, leaseEpoch: number,
+  release: () => void, session: MemorySession) {
+  const { memory, broadcastMemory } = session;
   const url = endpoint(options);
   const live = options.mode === 'moss-live';
   // 模拟端只使用一次性本地标识，绝不读取或转发生产凭据。
@@ -121,8 +147,21 @@ function connect(client: WebSocket, options: ConnectionOptions, origin: string, 
       }
       return inspectLocalRig(task, context);
     },
-    onEvent({ type, task }: { type: string; task: { taskId: string; revision: number } }) {
+    onEvent({ type, task }: { type: string; task: { taskId: string; revision: number; objective: string; status: string } }) {
       if (done) return;
+      const externalId = task.taskId;
+      let change;
+      if (type === 'task-proposed' || type === 'task-running') {
+        change = memory.upsertTask({ externalId, title: task.objective.trim() || 'Inspect local rig',
+          status: task.status === 'running' ? 'active' : 'queued' });
+      } else if (type === 'task-settled') {
+        change = memory.setTaskStatus({ externalId, status: task.status === 'succeeded' ? 'completed' : 'failed' });
+      } else if (type === 'task-cancel-requested' && memory.getSnapshot().tasks.some(t =>
+        t.externalId === externalId && ['queued', 'active', 'paused'].includes(t.status))) {
+        change = memory.setTaskStatus({ externalId, status: 'cancelled' });
+      }
+      if (change?.ok) broadcastMemory();
+      else if (change) transmit(client, { type: 'voice:error', code: change.error });
       if (type === 'task-late-result-ignored') lateResults++;
       transmit(client, { type: 'task:snapshot', event: type, task, lateResults });
       if (wire?.state !== 'live') return;
@@ -132,10 +171,17 @@ function connect(client: WebSocket, options: ConnectionOptions, origin: string, 
       } else if (type === 'task-settled') tasks.deliver(task.taskId, task.revision, wire.append);
     },
   });
+  session.cancel = externalId => {
+    wire?.cancelDelegation(externalId);
+    void tasks.cancelTask(externalId);
+  };
 
   function finish(error?: string) {
     if (done) return;
     done = true;
+    const paused = memory.pauseActiveTasks();
+    if (!paused.ok) transmit(client, { type: 'voice:error', code: paused.error });
+    else if (paused.pausedCount) broadcastMemory();
     tasks.cancelPending();
     clearTimeout(closing);
     if (error) transmit(client, { type: 'voice:error', code: error, usage: null });
@@ -162,12 +208,19 @@ function connect(client: WebSocket, options: ConnectionOptions, origin: string, 
     if (!(frame instanceof Uint8Array)) {
       const { action, data } = frame;
       if (frame.type === 'voice:ready') {
-        frame = { ...frame, leaseEpoch, mode: options.mode, maxDurationSec: options.maxDurationSec };
+        transmit(client, { ...frame, leaseEpoch, mode: options.mode, maxDurationSec: options.maxDurationSec });
+        return broadcastMemory();
       } else if (frame.type === 'voice:closing') {
         closing = setTimeout(() => finish('USAGE_UNKNOWN'), 5000);
       } else if (action === 'session.closed') {
         transmit(client, frame);
         finish();
+        return;
+      } else if (action === 'response.function_call_arguments.done' &&
+          ['memory_memorize', 'task_note', 'task_peek'].includes(data.name)) {
+        const output = executeMemoryTool(memory, data.name, data.arguments);
+        wire?.toolResult(data.call_id, output);
+        if (output.ok && data.name !== 'task_peek') broadcastMemory();
         return;
       } else if (action === 'response.function_call_arguments.done' && dispatch) {
         void dispatch(data).then(
@@ -256,7 +309,8 @@ function connect(client: WebSocket, options: ConnectionOptions, origin: string, 
   upstream.on('open', async () => {
     const presets = await expressions;
     if (done) return;
-    wire = createMossWire({ send, emit, taggedV1: options.taggedV1, expressions: presets });
+    wire = createMossWire({ send, emit, taggedV1: options.taggedV1, expressions: presets,
+      enableMemoryTools: options.enableMemoryTools, memoryContext: memory.buildPromptContext() });
     wire.open();
   });
   upstream.on('message', (raw, binary) => {
@@ -301,15 +355,51 @@ function authorized(req: IncomingMessage, server: Server, requireOrigin = true) 
   return req.headersDistinct.origin?.length === 1 && req.headers.origin === 'http://' + host;
 }
 
+function json(res: ServerResponse, status: number, value: unknown) {
+  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(value));
+}
+
+async function readMemoryBody(req: IncomingMessage, res: ServerResponse) {
+  const chunks: Buffer[] = [];
+  let bytes = 0;
+  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+    bytes += chunk.length;
+    if (bytes > 64 * 1024) {
+      req.resume();
+      json(res, 413, { ok: false, error: 'BODY_TOO_LARGE' });
+      return;
+    }
+    chunks.push(chunk);
+  }
+  try {
+    const body = bytes ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {};
+    if (body && typeof body === 'object' && !Array.isArray(body)) return body;
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+  }
+  json(res, 400, { ok: false, error: 'INVALID_JSON' });
+}
+
 // 由本地开发进程显式安装。单连接独占，其他升级路径交回原有监听器。
 export async function mountVoiceBridge(server: Server, options: VoiceOptions) {
   if (!['development', 'test', undefined].includes(process.env.NODE_ENV)) throw new Error('DEV_ONLY');
   const seconds = options.maxDurationSec ?? 300;
   if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 3600) throw new RangeError('INVALID_DURATION');
   if (options.agentOrigin !== undefined) createAvatarToolDispatcher(options.agentOrigin);
-  const defaults = { ...options, maxDurationSec: seconds };
+  // 自带上游的旧调用者可以显式传入 memoryPath: null 来启用内存协议。
+  const memoryConfigured = options.upstreamUrl === undefined || options.memory !== undefined ||
+    options.memoryPath !== undefined || options.enableMemoryTools !== undefined;
+  const defaults = { ...options, maxDurationSec: seconds, enableMemoryTools: options.enableMemoryTools ?? memoryConfigured };
   const voiceLease = options.voiceLease ?? createVoiceLease();
   if (defaults.mode !== 'sim' || defaults.upstreamUrl !== undefined) endpoint(defaults);
+  const memory = options.memory ?? createCompanionMemoryStore({ filePath: options.memoryPath ?? null });
+  let activeClient: WebSocket | undefined;
+  function broadcastMemory() {
+    if (!activeClient) return;
+    const snapshot = memory.getSnapshot();
+    if (memoryConfigured || snapshot.revision > 0) transmit(activeClient, { type: 'memory:snapshot', memory: snapshot });
+  }
+  const session: MemorySession = { memory, broadcastMemory };
   let sim: { url: string; close(): Promise<void> } | undefined;
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024, perMessageDeflate: false });
   let activeMode: VoiceOptions['mode'] | null = null;
@@ -320,11 +410,55 @@ export async function mountVoiceBridge(server: Server, options: VoiceOptions) {
     if (parseUrl(req)?.pathname !== '/api/voice/health') return false;
     if (!authorized(req, server, false)) res.writeHead(403).end();
     else if (req.method !== 'GET') res.writeHead(405, { Allow: 'GET' }).end();
-    else res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({
-      ok: true, liveConfigured: Boolean((options.apiKey ?? process.env.MOSS_API_KEY)?.trim()),
-      occupied: activeMode !== null, activeMode, maxLiveDurationSec: Math.min(25, defaults.maxDurationSec),
-      maxSimDurationSec: defaults.maxDurationSec, explicitLiveRequired: true, lease: voiceLease.current() ?? null,
-    }));
+    else {
+      const { revision, tasks } = memory.getSnapshot();
+      json(res, 200, {
+        ok: true, liveConfigured: Boolean((options.apiKey ?? process.env.MOSS_API_KEY)?.trim()),
+        occupied: activeMode !== null, activeMode, maxLiveDurationSec: Math.min(25, defaults.maxDurationSec),
+        maxSimDurationSec: defaults.maxDurationSec, explicitLiveRequired: true, lease: voiceLease.current() ?? null,
+        ...((memoryConfigured || revision > 0) && { memoryRevision: revision,
+          pausedTasks: tasks.filter(t => t.status === 'paused').length }),
+      });
+    }
+    return true;
+  }
+  async function mutateMemory(req: IncomingMessage, res: ServerResponse, route: string, taskId?: string) {
+    const body = await readMemoryBody(req, res);
+    if (!body) return;
+    const { baseRevision, updateId, text, slot, includePermanent } = body;
+    const update = { baseRevision, updateId };
+    let result;
+    if (taskId) result = memory.dismissTask({ ...update, taskId });
+    else if (route === '/permanent') result = memory.setPermanent({ ...update, text });
+    else if (route === '/note') result = memory.setTaskNote({ ...update, taskId: body.taskId, slot, text });
+    else result = memory.resetMemory({ ...update, includePermanent });
+    if (result.ok && !result.replayed) {
+      if (taskId) {
+        const externalId = result.snapshot.tasks.find(t => t.taskId === taskId)?.externalId;
+        if (externalId) session.cancel?.(externalId);
+      }
+      broadcastMemory();
+    }
+    json(res, result.status, result);
+  }
+  function handleHttp(req: IncomingMessage, res: ServerResponse) {
+    if (handleHealth(req, res)) return true;
+    const pathname = parseUrl(req)?.pathname;
+    const prefix = '/api/voice/memory';
+    if (!pathname?.startsWith(prefix)) return false;
+    const route = pathname.slice(prefix.length);
+    const dismiss = /^\/tasks\/([1-9]\d*)\/dismiss$/.exec(route);
+    if (!authorized(req, server, false)) res.writeHead(403).end();
+    else if (!route && req.method === 'GET') json(res, 200, memory.getSnapshot());
+    else if (!route) res.writeHead(405, { Allow: 'GET' }).end();
+    else if (!dismiss && !['/permanent', '/note', '/reset'].includes(route)) res.writeHead(404).end();
+    else if (req.method !== 'POST' && !(req.method === 'PUT' && ['/permanent', '/note'].includes(route))) {
+      res.writeHead(405, { Allow: dismiss || route === '/reset' ? 'POST' : 'POST, PUT' }).end();
+    } else {
+      void mutateMemory(req, res, route, dismiss?.[1]).catch(() => {
+        if (!res.headersSent && !res.destroyed) json(res, 500, { ok: false, error: 'MEMORY_REQUEST_FAILED' });
+      });
+    }
     return true;
   }
   function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
@@ -350,9 +484,12 @@ export async function mountVoiceBridge(server: Server, options: VoiceOptions) {
       if (!lease) return reject(client, 'AUDIO_OUTPUT_BUSY');
       const leaseEpoch = lease.epoch;
       activeMode = config.mode;
+      activeClient = client;
       settled = new Promise<void>(resolve => {
         function release() {
           voiceLease.release(voiceClientId, leaseEpoch);
+          activeClient = undefined;
+          session.cancel = undefined;
           activeMode = null;
           shutdown = undefined;
           resolve();
@@ -360,7 +497,7 @@ export async function mountVoiceBridge(server: Server, options: VoiceOptions) {
         const origin = 'http://' + req.headers.host;
         if (config.mode !== 'sim' || config.upstreamUrl !== undefined || sim) {
           if (config.mode === 'sim' && sim) config.upstreamUrl = sim.url;
-          shutdown = connect(client, config, origin, leaseEpoch, release);
+          shutdown = connect(client, config, origin, leaseEpoch, release, session);
           return;
         }
         // 建立本地服务期间保留浏览器在 open 时发送的首帧。
@@ -372,7 +509,7 @@ export async function mountVoiceBridge(server: Server, options: VoiceOptions) {
         createMossLiveSimServer().then((local: NonNullable<typeof sim>) => {
           sim = local;
           if (client.readyState !== WebSocket.OPEN) return release();
-          shutdown = connect(client, { ...config, upstreamUrl: local.url }, origin, leaseEpoch, release);
+          shutdown = connect(client, { ...config, upstreamUrl: local.url }, origin, leaseEpoch, release, session);
           client.resume();
         }, () => {
           reject(client, 'SIM_UNAVAILABLE');
@@ -393,12 +530,12 @@ export async function mountVoiceBridge(server: Server, options: VoiceOptions) {
     return disposed;
   }
   server.once('close', dispose);
-  return Object.assign(dispose, { handleHealth });
+  return Object.assign(dispose, { handleHealth, handleHttp });
 }
 
 export async function createVoiceBridgeServer(options: VoiceOptions = { mode: 'sim' }) {
   const server = createServer((req, res) => {
-    if (!dispose.handleHealth(req, res)) res.writeHead(404).end();
+    if (!dispose.handleHttp(req, res)) res.writeHead(404).end();
   });
   const dispose = await mountVoiceBridge(server, options);
   server.on('upgrade', (req, socket) => {

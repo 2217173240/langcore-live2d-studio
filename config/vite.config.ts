@@ -51,7 +51,7 @@ export default defineConfig({
     obsBridgePlugin(),
     presenceDevPlugin(),
     agentDriverPlugin(undefined, { voiceLease: sharedVoiceLease }),
-    voiceDevPlugin({ mode: 'sim', maxDurationSec: 300, voiceLease: sharedVoiceLease }),
+    voiceDevPlugin({ mode: 'sim', maxDurationSec: 300, voiceLease: sharedVoiceLease, enableMemoryTools: true }),
   ],
   worker: {
     format: 'es',
