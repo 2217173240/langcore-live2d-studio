@@ -172,7 +172,36 @@ test('prompt context escapes data, omits settled tasks and bounds long tokens wi
   const text = 'x'.repeat(80_000);
   store.setTaskNote({ taskId: '1', slot: 3, text });
   const prompt = store.buildPromptContext();
-  assert.ok(Buffer.byteLength(prompt) <= 48 * 1024);
-  assert.ok(prompt.endsWith('…\n</task_notes>'));
+  assert.ok([...prompt].length <= 15_000);
+  assert.match(prompt, /<memory_truncated omitted_tasks="0" omitted_notes="1" hint="Call task_peek\(task_id\) to read omitted items\."\/>$/);
+  assert.doesNotMatch(prompt, /\[3\]/);
   assert.equal(store.peek({ taskId: '1' }).tasks[0].notes[1].text, text);
+});
+
+test('the index prioritizes active then paused then queued and counts notes on omitted tasks', () => {
+  const store = createCompanionMemoryStore();
+  for (const status of ['queued', 'paused', 'active']) {
+    const taskId = store.upsertTask({ title: status.repeat(12), status }).snapshot.tasks.at(-1).taskId;
+    store.setTaskNote({ taskId, slot: 1, text: '🪴'.repeat(150) });
+  }
+  const prompt = store.buildPromptContext({ maxChars: 320 });
+  assert.ok([...prompt].length <= 320);
+  assert.match(prompt, /#3 \[active\].*\n- #2 \[paused\]/);
+  assert.doesNotMatch(prompt, /#1|task_notes/);
+  assert.match(prompt, /omitted_tasks="1" omitted_notes="3"/);
+  const full = store.buildPromptContext();
+  assert.equal(store.buildPromptContext({ maxChars: [...full].length }), full);
+  assert.throws(() => store.buildPromptContext({ maxChars: 10 }), /PROMPT_DISCLOSURE_DOES_NOT_FIT/);
+});
+
+test('permanent memory truncation preserves entities and discloses the recoverable character count', () => {
+  const store = createCompanionMemoryStore();
+  const text = '🪴&'.repeat(80);
+  store.setPermanent({ text });
+  const prompt = store.buildPromptContext({ maxChars: 180 });
+  assert.ok([...prompt].length <= 180);
+  const [, omitted, included] = prompt.match(/^<permanent_memory truncated="true" omitted_chars="(\d+)" hint="Call task_peek\(\).*?">(.*)<\/permanent_memory>$/u);
+  assert.match(included, /^(?:🪴&amp;)*🪴?$/u);
+  assert.equal([...included.replaceAll('&amp;', '&')].length + Number(omitted), [...text].length);
+  assert.equal(store.peek().permanentMemory.text, text);
 });

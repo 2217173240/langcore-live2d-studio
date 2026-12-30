@@ -201,12 +201,13 @@ export function createCompanionMemoryStore(options: {
       draft.tasks.push({ taskId: String(draft.nextTaskId++), notes: [], ...fields });
     });
   }
-  function setTaskStatus(input: Update & TaskKey & { status: CompanionTaskStatus }) {
+  function setTaskStatus(input: Update & TaskKey & { status: CompanionTaskStatus; from?: CompanionTaskStatus }) {
     return update(input, (draft, updatedAt) => {
       const task = findTask(draft, input);
       if (!task) return failure(404, 'TASK_NOT_FOUND');
       if (!statuses.includes(input.status)) return failure(422, 'INVALID_TASK_STATUS');
       if (!live(task)) return failure(409, 'TASK_NOT_WRITABLE', { taskId: task.taskId });
+      if (input.from && task.status !== input.from) return failure(409, 'TASK_STATUS_CONFLICT', { taskStatus: task.status });
       Object.assign(task, { status: input.status, revision: draft.revision, updatedAt });
     });
   }
@@ -258,44 +259,83 @@ export function createCompanionMemoryStore(options: {
     const { revision, permanentMemory } = state;
     const task = taskId ? findTask(state, { taskId }) : undefined;
     if (taskId && !task) return failure(404, 'TASK_NOT_FOUND');
-    return structuredClone({ ok: true, revision, permanentMemory, tasks: task ? [task] : state.tasks.filter(live) });
+    return structuredClone({ ok: true as const, revision, permanentMemory, tasks: task ? [task] : state.tasks.filter(live) });
   }
-  function buildPromptContext() {
-    const sections: string[] = [];
-    const tasks = state.tasks.filter(live);
-    // 单个拉丁词也可能很长。限制握手体积，优先保留任务索引，完整笔记可通过 task_peek 读取。
-    if (state.permanentMemory.text) sections.push('<permanent_memory>' + xml(state.permanentMemory.text, 4096) + '</permanent_memory>');
-    if (tasks.length) sections.push(['<tasks>', ...tasks.map(t =>
-      '- #' + t.taskId + ' [' + t.status + '] ' + xml(t.title, 256)), '</tasks>'].join('\n'));
-    let remaining = 48 * 1024 - Buffer.byteLength(sections.join('\n'));
-    for (const task of tasks) {
-      if (!task.notes.length) continue;
-      if (remaining < 128) break;
-      const lines = ['<task_notes task_id="' + task.taskId + '">'];
-      remaining -= Buffer.byteLength(lines[0] + '\n</task_notes>\n');
-      for (const note of task.notes) {
-        if (remaining < 32) break;
-        const line = '[' + note.slot + '] ' + xml(note.text, remaining - 16);
-        lines.push(line);
-        remaining -= Buffer.byteLength(line) + 1;
+  function buildPromptContext({ maxChars = 15_000 }: { maxChars?: number } = {}) {
+    if (!validNumber(maxChars)) throw new RangeError('INVALID_PROMPT_BUDGET');
+    const priority = ['active', 'paused', 'queued'];
+    const tasks = state.tasks.filter(live).sort((a, b) => priority.indexOf(a.status) - priority.indexOf(b.status));
+    const totalNotes = tasks.reduce((n, t) => n + t.notes.length, 0);
+    const permanent = xml(state.permanentMemory.text);
+    const disclosure = (tasks: number, notes: number) =>
+      '<memory_truncated omitted_tasks="' + tasks + '" omitted_notes="' + notes +
+      '" hint="Call task_peek(task_id) to read omitted items."/>';
+
+    // 先尝试完整上下文。只有发生省略时才为披露预留空间，避免挤掉刚好能放下的笔记。
+    function pack(reserve: number) {
+      const sections: string[] = [];
+      let remaining = maxChars - reserve, omittedNotes = totalNotes;
+      const size = (s: string) => [...s].length;
+      if (permanent) {
+        const full = '<permanent_memory>' + permanent + '</permanent_memory>';
+        const section = size(full) <= remaining ? full : shortenedPermanent(permanent, remaining);
+        sections.push(section);
+        remaining -= size(section);
       }
-      sections.push([...lines, '</task_notes>'].join('\n'));
+      function addGroup<T>(open: string, close: string, entries: T[], format: (entry: T) => string) {
+        const lines: string[] = [];
+        const overhead = size(open + '\n' + close) + Number(sections.length > 0);
+        const included = entries.filter(entry => {
+          if (remaining <= 0) return false;
+          const line = format(entry);
+          const cost = (lines.length ? 0 : overhead) + 1 + size(line);
+          if (cost > remaining) return false;
+          remaining -= cost;
+          lines.push(line);
+          return true;
+        });
+        if (lines.length) sections.push([open, ...lines, close].join('\n'));
+        return included;
+      }
+      const indexed = addGroup('<tasks>', '</tasks>', tasks, task =>
+        '- #' + task.taskId + ' [' + task.status + '] ' + xml(task.title));
+      for (const task of indexed) {
+        const notes = addGroup('<task_notes task_id="' + task.taskId + '">', '</task_notes>', task.notes,
+          note => '[' + note.slot + '] ' + xml(note.text));
+        omittedNotes -= notes.length;
+      }
+      return { sections, omittedTasks: tasks.length - indexed.length, omittedNotes };
     }
-    return sections.join('\n');
+    let result = pack(0);
+    if (result.omittedTasks || result.omittedNotes) {
+      const tag = disclosure(tasks.length, totalNotes);
+      if (maxChars < tag.length) throw new RangeError('PROMPT_DISCLOSURE_DOES_NOT_FIT');
+      result = pack(tag.length + 1);
+      result.sections.push(disclosure(result.omittedTasks, result.omittedNotes));
+    }
+    return result.sections.join('\n');
   }
-  return { getSnapshot, setPermanent, upsertTask, setTaskStatus, pauseActiveTasks, setTaskNote,
+  return { getSnapshot, get revision() { return state.revision; }, setPermanent, upsertTask, setTaskStatus, pauseActiveTasks, setTaskNote,
     dismissTask, peek, resetMemory, buildPromptContext };
 }
 
-function xml(text: string, budget: number) {
-  let result = '';
-  for (const char of text.replace(/[\u0000-\u001f]+/g, ' ')) {
-    const escaped = char === '&' ? '&amp;' : char === '<' ? '&lt;' : char === '>' ? '&gt;' : char;
-    budget -= Buffer.byteLength(escaped);
-    if (budget < 3) return result + '…';
-    result += escaped;
+function xml(text: string) {
+  return text.replace(/[\u0000-\u001f]+/g, ' ').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+}
+
+function shortenedPermanent(escaped: string, budget: number) {
+  const tokens = escaped.match(/&(?:amp|lt|gt);|./gsu) ?? [];
+  const wrap = (count: number, prefix: string) => '<permanent_memory truncated="true" omitted_chars="' +
+    count + '" hint="Call task_peek() to read full memory.">' + prefix + '</permanent_memory>';
+  let remaining = budget - wrap(tokens.length, '').length;
+  if (remaining < 0) throw new RangeError('PROMPT_DISCLOSURE_DOES_NOT_FIT');
+  let used = 0;
+  for (const token of tokens) {
+    remaining -= [...token].length;
+    if (remaining < 0) break;
+    used++;
   }
-  return result;
+  return wrap(tokens.length - used, tokens.slice(0, used).join(''));
 }
 
 export type CompanionMemoryStore = ReturnType<typeof createCompanionMemoryStore>;

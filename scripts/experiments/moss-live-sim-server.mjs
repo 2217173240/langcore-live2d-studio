@@ -31,7 +31,7 @@ function speech(bytes) {
 }
 const validFormat = (value, rate) => value?.format === 'pcm16' && value.sample_rate === rate;
 function validSession(s) {
-  if (typeof s?.instructions !== 'string' || !s.instructions.trim() ||
+  if (typeof s?.instructions !== 'string' || !s.instructions.trim() || [...s.instructions].length > 16_000 ||
       !['normal', 'eager', 'cautious'].includes(s.scenario?.preset) || !Array.isArray(s.tools)) return false;
   const names = new Set();
   for (const t of s.tools) {
@@ -43,7 +43,7 @@ function validSession(s) {
   return true;
 }
 
-function simulate(ws, log, chunkIntervalMs) {
+function simulate(ws, log, chunkIntervalMs, memoryRequests) {
   const session_id = log.sessionId;
   let phase = 'attach', number = 0, current, timer, talking = false, tagged = false, tools;
   let memoryTurn = 0, pendingMemory = false;
@@ -109,14 +109,14 @@ function simulate(ws, log, chunkIntervalMs) {
   }
   function memoryTools() {
     // 等待控制器开始执行 A 后再写入笔记，计数场景仍使用独立的轮次编号。
-    if (tools.some(t => t.name === 'task_note') && !tasks.has('A')) {
+    if (!memoryRequests && tools.some(t => t.name === 'task_note') && !tasks.has('A')) {
       pendingMemory = true;
       return delegation('A');
     }
     pendingMemory = false;
     const ids = { run_id: 'run_memory_' + ++memoryTurn, turn_id: 'turn_memory_' + memoryTurn };
     send('response.created', { ...ids, kind: 'tools' });
-    callTools([
+    callTools(memoryRequests ?? [
       ['memory_memorize', { text: 'Prefer short answers.' }],
       ['task_note', { task_id: 'A', slot: 1, action: 'set', text: 'Check rig texture count.' }],
       ['task_peek', { task_id: 'A' }],
@@ -263,7 +263,7 @@ function simulate(ws, log, chunkIntervalMs) {
   ws.on('error', cleanup);
 }
 
-export async function createMossLiveSimServer({ requireAuth = false, chunkIntervalMs = duration } = {}) {
+export async function createMossLiveSimServer({ requireAuth = false, chunkIntervalMs = duration, memoryRequests } = {}) {
   const sessions = [];
   const server = new WebSocketServer({
     host: '127.0.0.1', port: 0, maxPayload: 64 * 1024, perMessageDeflate: false,
@@ -275,7 +275,7 @@ export async function createMossLiveSimServer({ requireAuth = false, chunkInterv
   server.on('connection', ws => {
     const log = { sessionId: 'sim_' + (sessions.length + 1), sent: [], received: [], appends: [], inputFrames: 0 };
     sessions.push(log);
-    simulate(ws, log, chunkIntervalMs);
+    simulate(ws, log, chunkIntervalMs, memoryRequests);
   });
   await once(server, 'listening');
   const url = 'ws://127.0.0.1:' + server.address().port;

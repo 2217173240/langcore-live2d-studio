@@ -83,7 +83,8 @@ export function mountVoiceLab(engine, getPetPreviewUrl, hostHooks = {}) {
     if (closed || !next?.permanentMemory || !next.limits || !Array.isArray(next.tasks)) return null;
     // A write can arrive over HTTP and the socket, in either order. Keep its feedback.
     if (memory && memory.writerEpoch === next.writerEpoch &&
-        (next.revision < memory.revision || (!receipt && next.revision === memory.revision))) return memory;
+        (next.revision < memory.revision || (!receipt && next.revision === memory.revision &&
+          next.appliedMemoryRevision === memory.appliedMemoryRevision))) return memory;
     memory = next;
     panel.updateMemory(next, receipt);
     return next;
@@ -118,6 +119,7 @@ export function mountVoiceLab(engine, getPetPreviewUrl, hostHooks = {}) {
     const next = result.snapshot ?? result;
     // A delayed response from a previous writer cannot undo a socket handoff.
     if (memory !== base && next.writerEpoch !== memory?.writerEpoch) return memory;
+    if (memory !== base && next.revision === memory?.revision) next.appliedMemoryRevision = memory.appliedMemoryRevision;
     if (path === '/reset' && next.tasks) {
       return acceptMemory(next, {
         removed: result.removedTasks ?? (base?.tasks.length ?? next.tasks.length) - next.tasks.length,
@@ -130,6 +132,7 @@ export function mountVoiceLab(engine, getPetPreviewUrl, hostHooks = {}) {
   const savePermanentMemory = text => memoryRequest('/permanent', { text });
   const clearTaskNote = (taskId, slot) => memoryRequest('/note', { taskId, slot, text: null });
   const dismissTask = taskId => memoryRequest('/tasks/' + encodeURIComponent(taskId) + '/dismiss', {});
+  const resumeTask = taskId => memoryRequest('/tasks/' + encodeURIComponent(taskId) + '/resume', {});
   const resetMemory = () => memoryRequest('/reset', { includePermanent: true });
   let demoId = hostHooks.getPreferredDemoCharacter?.() === 'ai-claude-work' ? 'ai-claude-work' : 'default';
   const resolveDemoId = async () => {
@@ -171,7 +174,7 @@ export function mountVoiceLab(engine, getPetPreviewUrl, hostHooks = {}) {
     onMode: selectMode,
     actions: {
       ...liveActions,
-      clearTaskNote, dismissTask,
+      clearTaskNote, dismissTask, resumeTask,
       selectDemo: () => void resolveDemoId().then(id => hostHooks.selectCharacter?.(id)),
       startSession: () => startSession(mode),
       approve: () => live?.approveTask(getTelemetry().activeTasks.find(t => t.status === 'proposed')?.taskId),
@@ -234,7 +237,10 @@ export function mountVoiceLab(engine, getPetPreviewUrl, hostHooks = {}) {
         }
         if (['closing', 'closed', 'error'].includes(snapshot.status)) notice = null;
         panel.updateLive({ ...snapshot, notice, health });
-        if (snapshot.status === 'closed') void refreshHealth();
+        if (snapshot.status === 'closed' || snapshot.status === 'error') {
+          void refreshHealth();
+          void refreshMemory();
+        }
       },
     });
     live = session;

@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createMossWire } from '../../server/mossWire.ts';
+import { createCompanionMemoryStore } from '../../server/companionMemory.ts';
+import { createMossLiveSimServer } from '../../scripts/experiments/moss-live-sim-server.mjs';
+import { once } from 'node:events';
+import { WebSocket } from 'ws';
 
 function session(options = {}) {
   const sent = [], events = [];
@@ -20,6 +24,56 @@ function session(options = {}) {
     { call_id, name, arguments: '{"x":0,"y":0}' });
   return { wire, sent, events, receive, configure, call, tools };
 }
+
+for (const [label, text, slots, count] of [
+  ['15,829 letters', 'a'.repeat(15_829), 1, 1],
+  ['1,000 16-letter words', Array(1000).fill('abcdefghijklmnop').join(' '), 1, 1],
+  ['eight full CJK notes', '猫'.repeat(2000), 8, 1],
+  ['64 long titles', 'a'.repeat(256), 0, 64],
+]) {
+  test('MOSS instructions disclose omissions and preserve the original for task_peek with ' + label, () => {
+    const memory = createCompanionMemoryStore();
+    for (let i = 0; i < count; i++) assert.ok(memory.upsertTask({ title: slots ? 'note task' : text }).ok);
+    for (let slot = 1; slot <= slots; slot++) assert.ok(memory.setTaskNote({ taskId: '1', slot, text }).ok);
+    const { instructions } = session({ memoryContext: memory.buildPromptContext }).sent[1].session;
+    assert.ok([...instructions].length <= 15_500);
+    const visible = instructions.match(/^- #/gm)?.length ?? 0;
+    const notes = instructions.match(/^\[\d+\]/gm)?.length ?? 0;
+    assert.equal(visible, slots ? 1 : 56);
+    assert.equal(notes, slots === 8 ? 7 : 0);
+    assert.ok(instructions.endsWith('<memory_truncated omitted_tasks="' + (count - visible) +
+      '" omitted_notes="' + (slots - notes) + '" hint="Call task_peek(task_id) to read omitted items."/>'));
+    for (let i = 1; i <= count; i++) {
+      const task = memory.peek({ taskId: String(i) }).tasks[0];
+      if (!slots) assert.equal(task.title, text);
+      else assert.deepEqual(task.notes.map(n => n.text), Array(slots).fill(text));
+    }
+  });
+}
+
+test('wire guards the final codepoint count even when given a raw or misbehaving context', () => {
+  let budget;
+  const { sent } = session({ memoryContext: ({ maxChars }) => '🪴'.repeat(budget = maxChars) });
+  assert.equal([...sent[1].session.instructions].length, 15_500);
+  assert.throws(() => session({ memoryContext: 'a'.repeat(budget + 1) }), /MOSS_INSTRUCTIONS_TOO_LONG/);
+  assert.throws(() => session({ memoryContext: () => '🪴'.repeat(budget + 1) }), /MOSS_INSTRUCTIONS_TOO_LONG/);
+});
+
+test('simulator accepts exactly 16,000 Unicode codepoints and rejects one more', async t => {
+  const sim = await createMossLiveSimServer();
+  const ws = new WebSocket(sim.url);
+  t.after(async () => { ws.terminate(); await sim.close(); });
+  await once(ws, 'open');
+  async function request(value) {
+    ws.send(JSON.stringify(value));
+    return JSON.parse((await once(ws, 'message'))[0]).data;
+  }
+  await request({ action: 'attach_session', session_id: null, memory_scope: 'session', delegation: { type: 'client' } });
+  const update = n => request({ action: 'session.update',
+    session: { instructions: '🪴'.repeat(n), scenario: { preset: 'normal' }, tools: [] } });
+  assert.equal((await update(16_001)).error, 'invalid_session');
+  assert.equal((await update(16_000)).error, '');
+});
 
 test('each wire advertises only its own safe presets, with explicit tool routing', () => {
   const { tools, configure } = session({ expressions: ['happy', 'happy', 'nod-2', 'not valid', 'a'.repeat(65)] });

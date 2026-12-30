@@ -1,5 +1,7 @@
 // https://platform.moss.cn/en/docs/reference/moss-live/
 // 每条连接独占一次握手、媒体配对和回执记录。浏览器只报告本地播放事实。
+import type { FloorState } from '../src/types/duplexPrimitives.ts';
+
 type Fields = Record<string, any>;
 export type Frame = Fields | Uint8Array;
 interface WireOptions {
@@ -8,7 +10,8 @@ interface WireOptions {
   taggedV1?: boolean;
   expressions?: readonly string[];
   maxToolsPerTurn?: number;
-  memoryContext?: string;
+  memoryContext?: string | ((options: { maxChars: number }) => string);
+  getFloor?: () => FloorState;
   enableMemoryTools?: boolean;
 }
 type Run = {
@@ -30,11 +33,11 @@ const audio = (d: Fields, rate: number) => d?.format === 'pcm16' && d.sample_rat
 const pcm = (bytes: Uint8Array, max: number) =>
   bytes.byteLength > 0 && bytes.byteLength % 2 === 0 && bytes.byteLength <= max;
 const axis = { type: 'number', minimum: -1, maximum: 1 };
-function tool(name: string, description: string, execution_mode: string, properties: Fields) {
+function tool(name: string, description: string, execution_mode: string, properties: Fields, required = Object.keys(properties)) {
   return { type: 'function', name, description, execution_mode, read_only: execution_mode === 'async_query',
-    parameters: { type: 'object', properties, required: Object.keys(properties), additionalProperties: false } };
+    parameters: { type: 'object', properties, required, additionalProperties: false } };
 }
-export function createMossWire({ send, emit, taggedV1 = false, expressions, maxToolsPerTurn = 4,
+export function createMossWire({ send, emit, taggedV1 = false, expressions, maxToolsPerTurn = 4, getFloor,
   memoryContext, enableMemoryTools = false }: WireOptions) {
   if (!Number.isSafeInteger(maxToolsPerTurn) || maxToolsPerTurn < 0) throw new RangeError('INVALID_TOOL_LIMIT');
   const presets = expressions && [...new Set(expressions.filter(x => typeof x === 'string' && /^[\w-]{1,64}$/.test(x)))];
@@ -57,15 +60,18 @@ export function createMossWire({ send, emit, taggedV1 = false, expressions, maxT
       tool('task_note', 'USE FOR: writing or clearing a numbered scratchpad slot (1..8) bound to an active or paused task; clear an occupied slot before replacing it. DO NOT USE FOR: global preferences (memory_memorize) or host filesystem writes.',
         'sync', { task_id: { type: 'string' }, slot: { type: 'integer', minimum: 1, maximum: 8 },
           action: { enum: ['set', 'clear'] }, text: { type: 'string' } }),
-      tool('task_peek', 'USE FOR: reading permanent memory, active/paused tasks, and task notes (pass empty task_id for summary). DO NOT USE FOR: modifying tasks, approving delegations, or listing avatar expressions (avatar_capabilities).',
-        'async_query', { task_id: { type: 'string' } }),
+      tool('task_peek', 'USE FOR: reading permanent memory and live task slots (omit task_id for summary), or notes for one task. Continue with the returned nextOffset as offset. DO NOT USE FOR: modifying tasks, approving delegations, or listing avatar expressions (avatar_capabilities).',
+        'async_query', { task_id: { type: 'string' }, offset: { type: 'integer', minimum: 0 } }, []),
     );
   }
   const toolNames = tools.map(t => t.name);
-  const context = memoryContext?.trim();
+  const base = 'Keep replies brief. Use avatar tools for gestures. Delegate rig inspection for local approval.';
+  const maxChars = 15_500 - [...base].length - 2;
+  const context = (typeof memoryContext === 'function' ? memoryContext({ maxChars }) : memoryContext)?.trim();
+  const instructions = base + (context ? '\n\n' + context : '');
+  if ([...instructions].length > 15_500) throw new RangeError('MOSS_INSTRUCTIONS_TOO_LONG');
   const session = {
-    instructions: 'Keep replies brief. Use avatar tools for gestures. Delegate rig inspection for local approval.' +
-      (context ? '\n\n' + context : ''),
+    instructions,
     scenario: { preset: 'normal' }, tools,
   };
   let toolsUsed = 0;
@@ -171,6 +177,17 @@ export function createMossWire({ send, emit, taggedV1 = false, expressions, maxT
     } else return false;
     return true;
   }
+  function yieldFloor(floor: FloorState) {
+    const { activeId: id, speaker, source } = floor;
+    if (source !== 'human' && source !== 'media') return;
+    let yielded = false;
+    for (const run of runs.values()) {
+      if (run.phase !== 'playing' && run.phase !== 'sealed') continue;
+      if (!yielded) emit({ type: 'floor:yield', id, speaker, source });
+      yielded = true;
+      media('response.audio.stop', { run_id: run.run_id, turn_id: run.turn_id, reason: 'floor_yield' });
+    }
+  }
   function media(action: string, d: Fields) {
     if (!pair(d)) return fail('INVALID_AUDIO_ID');
     const k = key(d);
@@ -187,8 +204,15 @@ export function createMossWire({ send, emit, taggedV1 = false, expressions, maxT
       pending = d;
       return;
     } else if (!run || ['completed', 'stopped', 'stopping'].includes(run.phase)) return;
-    else if (action === 'response.audio.started' && run.phase === 'created') run.phase = 'playing';
-    else if (action === 'response.audio.done' && run.phase === 'playing') {
+    else if (action === 'response.audio.started' && run.phase === 'created') {
+      const floor = getFloor?.();
+      if (floor?.source === 'human' || floor?.source === 'media') {
+        // 尚未下发任何音频，可以直接确认零播放，避免打断外部发言。
+        receipt({ ...d, action: 'playback.stopped', played_audio_ms: 0 });
+        return;
+      }
+      run.phase = 'playing';
+    } else if (action === 'response.audio.done' && run.phase === 'playing') {
       run.phase = 'sealed';
       complete(run);
     } else if (action === 'response.audio.stop') {
@@ -289,6 +313,6 @@ export function createMossWire({ send, emit, taggedV1 = false, expressions, maxT
     }
     emit({ action, data: d });
   }
-  return { open, receive, microphone, receipt, append, cancelDelegation, toolResult, close,
+  return { open, receive, microphone, receipt, append, cancelDelegation, toolResult, close, yieldFloor,
     get state() { return phase; } };
 }

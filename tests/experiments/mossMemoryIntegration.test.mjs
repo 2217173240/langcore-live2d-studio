@@ -14,8 +14,8 @@ import { createVoiceBridgeServer } from '../../server/voiceSession.ts';
 import { createMossLiveSimServer } from '../../scripts/experiments/moss-live-sim-server.mjs';
 import { until } from '../agentPlaybackBridge.mjs';
 
-async function setup(t, options = {}) {
-  const sim = await createMossLiveSimServer({ chunkIntervalMs: 10 });
+async function setup(t, options = {}, memoryRequests) {
+  const sim = await createMossLiveSimServer({ chunkIntervalMs: 10, memoryRequests });
   const bridge = await createVoiceBridgeServer({ mode: 'sim', upstreamUrl: sim.url, memoryPath: null,
     getCapabilities: () => ({ expressions: [] }), ...options });
   const clients = [];
@@ -86,12 +86,14 @@ for (const dispatch of ['client', 'server']) {
     send({ action: 'sim.control', cue: 'memory-tools' });
     await until(() => log.received.filter(m => m.action === 'response.create').length === 3);
     const outputs = log.received.filter(m => m.item).map(m => JSON.parse(m.item.output));
-    assert.equal(outputs[0].snapshot.permanentMemory.text, 'Prefer short answers.');
-    assert.equal(outputs[1].snapshot.tasks[0].status, 'active');
-    assert.equal(outputs[1].snapshot.tasks[0].notes[0].slot, 1);
+    assert.deepEqual(outputs[0], { ok: true, revision: 3, appliesToNextSession: true,
+      permanentMemory: { text: 'Prefer short answers.', units: 3, remainingUnits: 97 } });
+    assert.deepEqual(outputs[1], { ok: true, revision: 4, taskId: '1', slot: 1, action: 'set', remainingSlots: 7 });
     assert.equal(outputs[2].tasks[0].notes[0].text, 'Check rig texture count.');
     assert.equal(frames.some(m => m.action === 'response.function_call_arguments.done'), false);
     const active = await get();
+    assert.equal(active.appliedMemoryRevision, 0);
+    assert.equal((await health()).appliedMemoryRevision, 0);
     assert.equal(active.tasks.length, 1);
     assert.equal(active.tasks[0].status, 'active');
     assert.equal(active.tasks[0].externalId, 'A');
@@ -102,12 +104,15 @@ for (const dispatch of ['client', 'server']) {
     send({ type: 'voice:close' });
     await closed;
     const paused = await get();
+    assert.equal(paused.appliedMemoryRevision, null);
+    assert.equal((await health()).appliedMemoryRevision, null);
     assert.equal(paused.tasks[0].status, 'paused');
     assert.deepEqual(paused.tasks[0].notes, active.tasks[0].notes);
     assert.deepEqual(snapshots().at(-1), paused);
     assert.equal((await health()).pausedTasks, 1);
     const next = await open(dispatch);
-    assert.deepEqual(next.snapshots()[0], paused);
+    assert.deepEqual(next.snapshots()[0], { ...paused, appliedMemoryRevision: paused.revision });
+    assert.equal((await health()).appliedMemoryRevision, paused.revision);
     assert.ok(next.log.received[1].session.instructions.endsWith([
       '<permanent_memory>Prefer short answers.</permanent_memory>', '<tasks>',
       '- #1 [paused] Inspect the local rig', '</tasks>', '<task_notes task_id="1">',
@@ -120,6 +125,42 @@ for (const dispatch of ['client', 'server']) {
     assert.deepEqual((await get()).tasks.map(t => [t.taskId, t.status]), [['1', 'active']]);
   });
 }
+
+test('empty and missing task IDs return only live slot indexes and large task notes round-trip over paged tool calls', async t => {
+  const memory = createCompanionMemoryStore();
+  memory.setPermanent({ text: 'tea' });
+  memory.upsertTask({ title: 'Done', status: 'completed' });
+  memory.upsertTask({ title: 'Inspect', status: 'paused' });
+  const original = '🪴'.repeat(15_829);
+  memory.setTaskNote({ taskId: '2', slot: 2, text: original });
+  memory.setTaskNote({ taskId: '2', slot: 8, text: 'another note' });
+  const requests = [['task_peek', {}], ['task_peek', { task_id: '' }], ['task_peek', { task_id: '2' }]];
+  const { open } = await setup(t, { memory }, requests);
+  const { send, log } = await open();
+  const query = async count => {
+    send({ action: 'sim.control', cue: 'memory-tools' });
+    await until(() => log.received.filter(m => m.action === 'response.create').length === count);
+    return log.received.filter(m => m.item).map(m => JSON.parse(m.item.output));
+  };
+  assert.match(log.received[1].session.instructions, /omitted_tasks="0" omitted_notes="1"/);
+  const [summary, empty, first] = await query(3);
+  assert.deepEqual(summary, empty);
+  assert.equal(summary.permanentMemory.text, 'tea');
+  assert.equal(summary.tasks.length, 1);
+  assert.equal(summary.tasks[0].taskId, '2');
+  assert.deepEqual(summary.tasks[0].noteSlots, [2, 8]);
+  assert.equal('notes' in summary.tasks[0], false);
+  assert.equal(first.omittedNotes, 2);
+  assert.match(first.hint, /task_peek/);
+  assert.equal(first.nextOffset, [...first.tasks[0].notes[0].text].length);
+  requests.splice(0, 3, ['task_peek', { task_id: '2', offset: first.nextOffset }],
+    ['task_note', { task_id: '2', slot: 8, action: 'clear', text: '' }]);
+  const [, , , second, cleared] = await query(5);
+  assert.equal(first.tasks[0].notes[0].text + second.tasks[0].notes[0].text, original);
+  assert.equal(second.tasks[0].notes[1].text, 'another note');
+  assert.equal(second.nextOffset, undefined);
+  assert.deepEqual(cleared, { ok: true, revision: 6, taskId: '2', slot: 8, action: 'clear', remainingSlots: 7 });
+});
 
 test('HTTP edits broadcast once, enforce CAS and preserve live notes through reset and client loss', async t => {
   const memory = createCompanionMemoryStore();
@@ -147,6 +188,27 @@ test('HTTP edits broadcast once, enforce CAS and preserve live notes through res
   await until(() => memory.getSnapshot().tasks.at(-1).status === 'paused');
   assert.deepEqual((await get()).tasks.at(-1).notes.map(n => n.slot), [1]);
   assert.equal((await health()).occupied, false);
+});
+
+test('only paused tasks resume into the queue, preserving notes and broadcasting a single revision', async t => {
+  const memory = createCompanionMemoryStore();
+  memory.upsertTask({ title: 'Continue', status: 'paused' });
+  memory.setTaskNote({ taskId: '1', slot: 2, text: 'Keep this' });
+  memory.upsertTask({ title: 'Running' });
+  const { open, get, post } = await setup(t, { memory });
+  const { snapshots } = await open();
+  const update = { baseRevision: 3, updateId: 'resume-once' };
+  await post('/tasks/2/resume', {}, 409);
+  await post('/tasks/1/resume', { baseRevision: 1 }, 409);
+  const { snapshot } = await post('/tasks/1/resume', update);
+  assert.equal(snapshot.tasks[0].status, 'queued');
+  assert.equal(snapshot.tasks[0].notes[0].text, 'Keep this');
+  assert.equal(snapshot.appliedMemoryRevision, 3);
+  assert.equal((await post('/tasks/1/resume', update)).replayed, true);
+  await post('/tasks/1/resume', {}, 409);
+  await until(() => snapshots().length === 2);
+  assert.deepEqual(snapshots()[1], await get());
+  assert.deepEqual(snapshots().map(s => s.revision), [3, 4]);
 });
 
 test('memory HTTP rejects foreign origins, malformed bodies, excess bytes and wrong methods without edits', async t => {
@@ -246,7 +308,8 @@ test('Vite exposes loopback memory and restarts from the configured file without
       ws.on('message', raw => frames.push(JSON.parse(raw)));
       try {
         await until(() => frames.some(m => m.type === 'memory:snapshot'));
-        assert.deepEqual(frames.at(-1).memory, memory);
+        assert.equal(memory.appliedMemoryRevision, null);
+        assert.deepEqual(frames.at(-1).memory, { ...memory, appliedMemoryRevision: memory.revision });
         assert.doesNotMatch(JSON.stringify(frames), /filePath|private-location|voice-memory-|\/Users\/|\/home\//);
       } finally { ws.terminate(); }
     } finally { await vite.close(); }

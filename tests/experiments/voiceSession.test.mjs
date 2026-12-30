@@ -37,7 +37,8 @@ async function setup(t, options = {}) {
 test('localhost handshake reports a single lease and redacted health before, during and after the session', async t => {
   const { bridge, health, peer } = await setup(t, { apiKey: 'configured-for-health', maxDurationSec: 40 });
   const idle = { ok: true, liveConfigured: true, occupied: false, activeMode: null, maxLiveDurationSec: 25,
-    maxSimDurationSec: 40, explicitLiveRequired: true, lease: null };
+    maxSimDurationSec: 40, explicitLiveRequired: true, lease: null, appliedMemoryRevision: null, recentObservations: 0,
+    floor: { activeId: null, speaker: null, source: null, reply: 'maybe', pendingReply: null, updatedAtMs: 0 } };
   assert.deepEqual(await health(), idle);
   assert.equal((await fetch(bridge.origin + '/api/voice/health', { method: 'POST' })).status, 405);
   const { ws, event, send } = peer('localhost:' + bridge.server.address().port);
@@ -50,7 +51,7 @@ test('localhost handshake reports a single lease and redacted health before, dur
   assert.equal(active.lease.kind, 'stream');
   assert.deepEqual(ready, { type: 'voice:ready', mode: 'sim', maxDurationSec: 40,
     sessionId: 'sim_1', leaseEpoch: active.lease.epoch });
-  assert.deepEqual(active, { ...idle, occupied: true, activeMode: 'sim', lease: active.lease });
+  assert.deepEqual(active, { ...idle, occupied: true, activeMode: 'sim', lease: active.lease, appliedMemoryRevision: 0 });
   const other = new WebSocket(bridge.url, { origin: bridge.origin });
   const [, response] = await once(other, 'unexpected-response');
   assert.equal(response.statusCode, 409);

@@ -185,6 +185,7 @@ const memoryCopy = {
   en: {
     title: 'Memory & Notes', permanent: 'Permanent memory', tasks: 'Tasks', save: 'Save', saved: 'Memory saved.',
     empty: 'No tasks yet.', clear: 'Clear', dismiss: 'Dismiss', reset: 'Safe reset', retry: 'Retry',
+    resume: 'Resume', savedRevision: 'Saved', activeRevision: 'Active in session',
     active: 'Active', paused: 'Paused', queued: 'Queued', completed: 'Completed', cancelled: 'Cancelled', failed: 'Failed',
     hint: 'Clears memory and history. Keeps active, queued and paused tasks with their notes.',
     summary: 'Memory cleared. Tasks removed: {removed} · Kept: {kept}.',
@@ -195,6 +196,7 @@ const memoryCopy = {
   'zh-CN': {
     title: '记忆与笔记', permanent: '永久记忆', tasks: '任务', save: '保存', saved: '已保存记忆。',
     empty: '暂无任务。', clear: '清除', dismiss: '移除', reset: '安全重置', retry: '重试',
+    resume: '继续', savedRevision: '已保存', activeRevision: '当前会话使用中',
     active: '进行中', paused: '已暂停', queued: '排队中', completed: '已完成', cancelled: '已取消', failed: '失败',
     hint: '清除记忆和历史，保留进行中、排队中和已暂停的任务及笔记。',
     summary: '已清除记忆，移除 {removed} 个任务，保留 {kept} 个。',
@@ -205,6 +207,7 @@ const memoryCopy = {
   'zh-TW': {
     title: '記憶與筆記', permanent: '永久記憶', tasks: '任務', save: '儲存', saved: '已儲存記憶。',
     empty: '目前沒有任務。', clear: '清除', dismiss: '移除', reset: '安全重設', retry: '重試',
+    resume: '繼續', savedRevision: '已儲存', activeRevision: '目前對話使用中',
     active: '進行中', paused: '已暫停', queued: '排隊中', completed: '已完成', cancelled: '已取消', failed: '失敗',
     hint: '清除記憶與歷史，保留進行中、排隊中和已暫停的任務與筆記。',
     summary: '已清除記憶，移除 {removed} 個任務，保留 {kept} 個。',
@@ -215,6 +218,7 @@ const memoryCopy = {
   ja: {
     title: '記憶とメモ', permanent: '長期記憶', tasks: 'タスク', save: '保存', saved: '記憶を保存しました。',
     empty: 'タスクはありません。', clear: '消去', dismiss: '削除', reset: '安全にリセット', retry: '再試行',
+    resume: '再開', savedRevision: '保存済み', activeRevision: '現在のセッションで使用中',
     active: '実行中', paused: '一時停止中', queued: '待機中', completed: '完了', cancelled: '中止', failed: '失敗',
     hint: '記憶と履歴を消去し、実行中・待機中・一時停止中のタスクとメモを残します。',
     summary: '記憶を消去しました。タスクは{removed}件削除し、{kept}件残しました。',
@@ -225,6 +229,7 @@ const memoryCopy = {
   ko: {
     title: '기억과 메모', permanent: '영구 기억', tasks: '작업', save: '저장', saved: '기억을 저장했습니다.',
     empty: '작업이 없습니다.', clear: '지우기', dismiss: '삭제', reset: '안전하게 초기화', retry: '다시 시도',
+    resume: '재개', savedRevision: '저장됨', activeRevision: '현재 세션에서 사용 중',
     active: '진행 중', paused: '일시 정지', queued: '대기 중', completed: '완료', cancelled: '취소됨', failed: '실패',
     hint: '기억과 기록을 지우고 진행 중, 대기 중, 일시 정지된 작업과 메모는 유지합니다.',
     summary: '기억을 지웠습니다. 작업 {removed}개 삭제, {kept}개 유지.',
@@ -282,20 +287,26 @@ function createMemoryDrawer(drawer, actions) {
     status.className = 'lab-memory-badge';
     status.textContent = labels[task.status] ?? task.status;
     item.append(title, status);
-    if (['paused', 'queued'].includes(task.status)) {
-      const dismiss = document.createElement('button');
-      dismiss.type = 'button';
-      dismiss.dataset.memoryDismissTask = task.taskId;
-      dismiss.textContent = labels.dismiss;
-      dismiss.setAttribute('aria-label', labels.dismiss + ' #' + task.taskId);
-      dismiss.onclick = () => run('dismissTask', task.taskId);
-      item.append(dismiss);
+    function taskAction(key, attribute) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset[attribute] = task.taskId;
+      button.textContent = labels[key];
+      button.setAttribute('aria-label', labels[key] + ' #' + task.taskId);
+      button.onclick = () => run(key + 'Task', task.taskId);
+      item.append(button);
     }
+    if (task.status === 'paused') taskAction('resume', 'memoryResumeTask');
+    if (['paused', 'queued'].includes(task.status)) taskAction('dismiss', 'memoryDismissTask');
     for (const note of task.notes) {
       const row = document.createElement('div');
       const text = document.createElement('span');
       text.textContent = '[' + note.slot + '] ' + note.text;
-      row.append(text);
+      const units = document.createElement('span');
+      units.className = 'lab-memory-badge';
+      units.dataset.memoryNoteUnits = note.slot;
+      units.textContent = note.units + '/' + memory.limits.unitsPerNote;
+      row.append(text, units);
       if (writableTask(task)) {
         const clear = document.createElement('button');
         clear.type = 'button';
@@ -319,6 +330,11 @@ function createMemoryDrawer(drawer, actions) {
     retry.hidden = !!memory;
     if (memory) {
       const count = memory.tasks.filter(writableTask).length;
+      const revisions = find('[data-memory-revisions]');
+      const applied = memory.appliedMemoryRevision;
+      revisions.hidden = applied == null || applied === memory.revision;
+      revisions.textContent = revisions.hidden ? '' :
+        labels.savedRevision + ' #' + memory.revision + ' · ' + labels.activeRevision + ' #' + applied;
       find('[data-memory-badge]').textContent = memory.permanentMemory.units + '/' +
         memory.limits.permanentMemoryUnits + ' · ' + labels.tasks + ' ' + count;
       tasks.replaceChildren(...memory.tasks.map(taskRow));
@@ -430,6 +446,7 @@ export function createLabPanel({ onFile, onPlay, onCut, onCheck, onCancel, onClo
             <summary><span data-memory-label="title"></span> <span class="lab-memory-badge" data-memory-badge></span></summary>
             <button type="button" data-memory-action="refreshMemory" data-memory-label="retry"></button>
             <div class="lab-memory-body" hidden>
+              <p data-memory-revisions role="status" hidden></p>
               <label for="lab-permanent" data-memory-label="permanent"></label>
               <textarea id="lab-permanent" rows="3" data-memory-permanent aria-describedby="lab-memory-units"></textarea>
               <p data-memory-latest hidden></p>

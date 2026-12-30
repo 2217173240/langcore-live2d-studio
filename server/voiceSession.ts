@@ -4,7 +4,8 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { Duplex } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
 import { WebSocket, WebSocketServer } from 'ws';
-import { createCompanionMemoryStore, type CompanionMemoryStore } from './companionMemory.ts';
+import type { FloorEvent, FloorState, Observation } from '../src/types/duplexPrimitives.ts';
+import { createCompanionMemoryStore, type CompanionMemoryStore, type CompanionTaskNote } from './companionMemory.ts';
 import { createMossWire, MAX_OUTPUT_BYTES, type Frame } from './mossWire.ts';
 import { createVoiceLease, type VoiceLease } from './voiceLease.ts';
 // @ts-expect-error 实验模块在 Node 中直接运行，没有单独的类型声明。
@@ -96,21 +97,81 @@ async function primaryExpressions(options: VoiceOptions, origin: string): Promis
 type MemorySession = {
   memory: CompanionMemoryStore;
   broadcastMemory: () => void;
+  appliedMemoryRevision: number | null;
+  getFloor: () => FloorState;
+  clearFloor: () => void;
+  yieldFloor?: (floor: FloorState) => void;
   cancel?: (externalId: string) => void;
 };
+
+// offset 是所有槽位累计的码点数。工具回执先编码为 JSON 字符串，再装入外层消息。
+function notePage(notes: CompanionTaskNote[], offset: number) {
+  const page: CompanionTaskNote[] = [];
+  const bytes = (text: string) => Buffer.byteLength(JSON.stringify(JSON.stringify(text)));
+  let skipped = offset, remaining = 48 * 1024, returned = 0;
+  for (const [index, note] of notes.entries()) {
+    const chars = [...note.text];
+    if (skipped >= chars.length) { skipped -= chars.length; continue; }
+    const start = skipped;
+    skipped = 0;
+    let end = chars.length;
+    if (bytes(chars.slice(start).join('')) > remaining) {
+      let high = end;
+      end = start;
+      while (end < high) {
+        const mid = Math.ceil((end + high) / 2);
+        if (bytes(chars.slice(start, mid).join('')) <= remaining) end = mid;
+        else high = mid - 1;
+      }
+    }
+    if (end > start) {
+      const text = chars.slice(start, end).join('');
+      page.push({ ...note, text });
+      remaining -= bytes(text);
+      returned += end - start;
+    }
+    if (end < chars.length) return { notes: page, omittedNotes: notes.length - index, nextOffset: offset + returned,
+      hint: 'Call task_peek(task_id, offset=nextOffset) to read omitted items.' };
+  }
+  return skipped ? null : { notes: page };
+}
 
 function executeMemoryTool(memory: CompanionMemoryStore, name: string, encoded: string) {
   const invalid = { ok: false as const, status: 422, error: 'INVALID_TOOL_ARGUMENTS' };
   let args;
   try { args = JSON.parse(encoded); } catch { return invalid; }
   if (!args || typeof args !== 'object' || Array.isArray(args)) return invalid;
-  if (name === 'memory_memorize') return memory.setPermanent({ text: args.text });
+  if (name === 'memory_memorize') {
+    const result = memory.setPermanent({ text: args.text });
+    if (!result.ok) return result;
+    const { revision, permanentMemory: { text, units }, limits } = result.snapshot;
+    return { ok: true, revision, permanentMemory: { text, units, remainingUnits: limits.permanentMemoryUnits - units },
+      appliesToNextSession: true };
+  }
+  if (name === 'task_peek') {
+    const { task_id: taskId = '', offset = 0 } = args;
+    if (typeof taskId !== 'string' || !Number.isSafeInteger(offset) || offset < 0 || (!taskId && offset)) return invalid;
+    const result = memory.peek({ taskId });
+    if (!result.ok) return result;
+    const { revision, permanentMemory, tasks } = result;
+    if (!taskId) return { ok: true, revision, permanentMemory,
+      tasks: tasks.map(({ notes, ...task }) => ({ ...task, noteSlots: notes.map(n => n.slot) })) };
+    const { notes, ...task } = tasks[0];
+    const page = notePage(notes, offset);
+    if (!page) return invalid;
+    const { notes: items, ...continuation } = page;
+    return { ok: true, revision, tasks: [{ ...task, notes: items }], ...continuation };
+  }
   if (typeof args.task_id !== 'string') return invalid;
-  if (name === 'task_peek') return memory.peek({ taskId: args.task_id });
   if (args.action !== 'clear' && (args.action !== 'set' || typeof args.text !== 'string' || !args.text.trim())) {
     return invalid;
   }
-  return memory.setTaskNote({ taskId: args.task_id, slot: args.slot, text: args.action === 'clear' ? null : args.text });
+  const result = memory.setTaskNote({ taskId: args.task_id, slot: args.slot, text: args.action === 'clear' ? null : args.text });
+  if (!result.ok) return result;
+  const { revision, tasks, limits } = result.snapshot;
+  const task = tasks.find(t => t.revision === revision)!;
+  return { ok: true, revision, taskId: task.taskId, slot: args.slot, action: args.action,
+    remainingSlots: limits.notesPerTask - task.notes.length };
 }
 
 function connect(client: WebSocket, options: ConnectionOptions, origin: string, leaseEpoch: number,
@@ -138,6 +199,7 @@ function connect(client: WebSocket, options: ConnectionOptions, origin: string, 
   let done = false;
   let closing: NodeJS.Timeout | undefined;
   let wire: ReturnType<typeof createMossWire> | undefined;
+  let promptRevision: number | null = null;
   let lateResults = 0;
   let pendingRevision: { from: string; objective: string; idempotencyKey: string } | undefined;
   const tasks = createTaskController({
@@ -179,6 +241,8 @@ function connect(client: WebSocket, options: ConnectionOptions, origin: string, 
   function finish(error?: string) {
     if (done) return;
     done = true;
+    session.appliedMemoryRevision = null;
+    session.clearFloor();
     const paused = memory.pauseActiveTasks();
     if (!paused.ok) transmit(client, { type: 'voice:error', code: paused.error });
     else if (paused.pausedCount) broadcastMemory();
@@ -208,9 +272,11 @@ function connect(client: WebSocket, options: ConnectionOptions, origin: string, 
     if (!(frame instanceof Uint8Array)) {
       const { action, data } = frame;
       if (frame.type === 'voice:ready') {
+        session.appliedMemoryRevision = promptRevision;
         transmit(client, { ...frame, leaseEpoch, mode: options.mode, maxDurationSec: options.maxDurationSec });
         return broadcastMemory();
       } else if (frame.type === 'voice:closing') {
+        session.clearFloor();
         closing = setTimeout(() => finish('USAGE_UNKNOWN'), 5000);
       } else if (action === 'session.closed') {
         transmit(client, frame);
@@ -309,8 +375,10 @@ function connect(client: WebSocket, options: ConnectionOptions, origin: string, 
   upstream.on('open', async () => {
     const presets = await expressions;
     if (done) return;
-    wire = createMossWire({ send, emit, taggedV1: options.taggedV1, expressions: presets,
-      enableMemoryTools: options.enableMemoryTools, memoryContext: memory.buildPromptContext() });
+    promptRevision = memory.revision;
+    wire = createMossWire({ send, emit, taggedV1: options.taggedV1, expressions: presets, getFloor: session.getFloor,
+      enableMemoryTools: options.enableMemoryTools, memoryContext: memory.buildPromptContext });
+    session.yieldFloor = wire.yieldFloor;
     wire.open();
   });
   upstream.on('message', (raw, binary) => {
@@ -359,12 +427,12 @@ function json(res: ServerResponse, status: number, value: unknown) {
   res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(value));
 }
 
-async function readMemoryBody(req: IncomingMessage, res: ServerResponse) {
+async function readBody(req: IncomingMessage, res: ServerResponse, limit: number) {
   const chunks: Buffer[] = [];
   let bytes = 0;
   for await (const chunk of req.iterator({ destroyOnReturn: false })) {
     bytes += chunk.length;
-    if (bytes > 64 * 1024) {
+    if (bytes > limit) {
       req.resume();
       json(res, 413, { ok: false, error: 'BODY_TOO_LARGE' });
       return;
@@ -378,6 +446,65 @@ async function readMemoryBody(req: IncomingMessage, res: ServerResponse) {
     if (!(error instanceof SyntaxError)) throw error;
   }
   json(res, 400, { ok: false, error: 'INVALID_JSON' });
+}
+
+const nonempty = (value: unknown) => typeof value === 'string' && !!value.trim();
+const timestamp = (value: number) => Number.isFinite(value) && value >= 0;
+const only = (value: object, keys: string[]) => Object.keys(value).every(key => keys.includes(key));
+
+function validObservation(o: Observation) {
+  if (!only(o, ['id', 'source', 'parent', 'atMs', 'ttlMs', 'viewRev', 'silent', 'data']) ||
+      !nonempty(o.id) || !nonempty(o.source) || typeof o.silent !== 'boolean' ||
+      !timestamp(o.atMs) || !Number.isFinite(o.ttlMs) || o.ttlMs <= 0 || o.ttlMs > 60_000 ||
+      (o.parent !== undefined && !nonempty(o.parent)) ||
+      (o.viewRev !== undefined && (!Number.isSafeInteger(o.viewRev) || o.viewRev < 0))) return false;
+  const d = o.data;
+  switch (d?.kind) {
+    case 'contact':
+      return only(d, ['kind', 'phase', 'uv', 'dtMs']) && ['down', 'move', 'up', 'cancel'].includes(d.phase) &&
+        timestamp(d.dtMs) && Array.isArray(d.uv) && d.uv.length === 2 &&
+        d.uv.every(v => Number.isFinite(v) && v >= 0 && v <= 1);
+    case 'fact':
+      return only(d, ['kind', 'key', 'value']) && nonempty(d.key) && Object.hasOwn(d, 'value');
+    case 'media':
+      return only(d, ['kind', 'track', 'ref', 'ptsMs']) && ['screen', 'mic', 'program'].includes(d.track) &&
+        nonempty(d.ref) && timestamp(d.ptsMs);
+    default: return false;
+  }
+}
+
+function validFloor(e: FloorEvent) {
+  return only(e, ['id', 'speaker', 'source', 'edge', 'atMs', 'reply', 'deadlineMs']) &&
+    nonempty(e.id) && nonempty(e.speaker) && timestamp(e.atMs) && ['human', 'media', 'agent'].includes(e.source) &&
+    ['start', 'end', 'cancel'].includes(e.edge) && (e.reply === undefined || ['never', 'maybe', 'always'].includes(e.reply)) &&
+    (e.deadlineMs === undefined || Number.isFinite(e.deadlineMs));
+}
+
+function createFloor(broadcast: (frame: Frame) => void) {
+  let state: FloorState = { activeId: null, speaker: null, source: null, reply: 'maybe', pendingReply: null, updatedAtMs: 0 };
+  let timer: NodeJS.Timeout | undefined;
+  function release(ended = false) {
+    clearTimeout(timer);
+    const { activeId: id, speaker, source, reply } = state;
+    if (!id && !state.pendingReply) return;
+    const pendingReply = ended && source !== 'agent' && reply !== 'never' ? reply : null;
+    state = { activeId: null, speaker: null, source: null, reply: 'maybe', pendingReply, updatedAtMs: Date.now() };
+    if (pendingReply) broadcast({ type: 'floor:released', id, speaker, reply });
+  }
+  function apply(event: FloorEvent, yieldFloor?: (floor: FloorState) => void) {
+    const { edge, id, speaker, source } = event;
+    if (edge === 'start') {
+      if (source === 'agent' && state.activeId && state.source !== 'agent') return state;
+      // 相邻发言直接移交占用权，旧的结束事件和定时器都不能释放新发言。
+      clearTimeout(timer);
+      state = { activeId: id, speaker, source, reply: event.reply ?? 'maybe', pendingReply: null, updatedAtMs: Date.now() };
+      timer = setTimeout(release, Math.min(600_000, Math.max(100, event.deadlineMs ?? 30_000)));
+      timer.unref();
+      if (source !== 'agent') yieldFloor?.(state);
+    } else if (state.activeId === id) release(edge === 'end');
+    return state;
+  }
+  return { apply, clear: () => release(), get: () => state };
 }
 
 // 由本地开发进程显式安装。单连接独占，其他升级路径交回原有监听器。
@@ -394,12 +521,22 @@ export async function mountVoiceBridge(server: Server, options: VoiceOptions) {
   if (defaults.mode !== 'sim' || defaults.upstreamUrl !== undefined) endpoint(defaults);
   const memory = options.memory ?? createCompanionMemoryStore({ filePath: options.memoryPath ?? null });
   let activeClient: WebSocket | undefined;
+  const floor = createFloor(frame => { if (activeClient) transmit(activeClient, frame); });
+  let observations: Observation[] = [];
+  function prune(now: number) {
+    observations = observations.filter(o => o.atMs + o.ttlMs > now);
+    return observations.length;
+  }
+  function snapshotWithRevision() {
+    return { ...memory.getSnapshot(), appliedMemoryRevision: session.appliedMemoryRevision };
+  }
   function broadcastMemory() {
     if (!activeClient) return;
-    const snapshot = memory.getSnapshot();
+    const snapshot = snapshotWithRevision();
     if (memoryConfigured || snapshot.revision > 0) transmit(activeClient, { type: 'memory:snapshot', memory: snapshot });
   }
-  const session: MemorySession = { memory, broadcastMemory };
+  const session: MemorySession = { memory, broadcastMemory, appliedMemoryRevision: null,
+    getFloor: floor.get, clearFloor: floor.clear };
   let sim: { url: string; close(): Promise<void> } | undefined;
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024, perMessageDeflate: false });
   let activeMode: VoiceOptions['mode'] | null = null;
@@ -414,6 +551,7 @@ export async function mountVoiceBridge(server: Server, options: VoiceOptions) {
       const { revision, tasks } = memory.getSnapshot();
       json(res, 200, {
         ok: true, liveConfigured: Boolean((options.apiKey ?? process.env.MOSS_API_KEY)?.trim()),
+        floor: floor.get(), recentObservations: prune(Date.now()), appliedMemoryRevision: session.appliedMemoryRevision,
         occupied: activeMode !== null, activeMode, maxLiveDurationSec: Math.min(25, defaults.maxDurationSec),
         maxSimDurationSec: defaults.maxDurationSec, explicitLiveRequired: true, lease: voiceLease.current() ?? null,
         ...((memoryConfigured || revision > 0) && { memoryRevision: revision,
@@ -423,39 +561,64 @@ export async function mountVoiceBridge(server: Server, options: VoiceOptions) {
     return true;
   }
   async function mutateMemory(req: IncomingMessage, res: ServerResponse, route: string, taskId?: string) {
-    const body = await readMemoryBody(req, res);
+    const body = await readBody(req, res, 64 * 1024);
     if (!body) return;
     const { baseRevision, updateId, text, slot, includePermanent } = body;
     const update = { baseRevision, updateId };
     let result;
-    if (taskId) result = memory.dismissTask({ ...update, taskId });
+    if (taskId && route.endsWith('/resume')) result = memory.setTaskStatus({ ...update, taskId, from: 'paused', status: 'queued' });
+    else if (taskId) result = memory.dismissTask({ ...update, taskId });
     else if (route === '/permanent') result = memory.setPermanent({ ...update, text });
     else if (route === '/note') result = memory.setTaskNote({ ...update, taskId: body.taskId, slot, text });
     else result = memory.resetMemory({ ...update, includePermanent });
     if (result.ok && !result.replayed) {
-      if (taskId) {
+      if (taskId && route.endsWith('/dismiss')) {
         const externalId = result.snapshot.tasks.find(t => t.taskId === taskId)?.externalId;
         if (externalId) session.cancel?.(externalId);
       }
       broadcastMemory();
     }
-    json(res, result.status, result);
+    json(res, result.status, result.ok ? { ...result, snapshot: { ...result.snapshot,
+      appliedMemoryRevision: session.appliedMemoryRevision } } : result);
+  }
+  async function handleDuplex(req: IncomingMessage, res: ServerResponse, pathname: string) {
+    const body = await readBody(req, res, 16 * 1024);
+    if (!body) return;
+    if (pathname === '/api/voice/floor') {
+      if (!validFloor(body)) return json(res, 422, { ok: false, error: 'INVALID_FLOOR_EVENT' });
+      return json(res, 202, { ok: true, id: body.id, floor: floor.apply(body, session.yieldFloor) });
+    }
+    if (!validObservation(body)) return json(res, 422, { ok: false, error: 'INVALID_OBSERVATION' });
+    const now = Date.now();
+    if (body.atMs + body.ttlMs <= now) return json(res, 422, { ok: false, error: 'OBSERVATION_EXPIRED' });
+    if (prune(now) === 32) observations.shift();
+    observations.push(body);
+    if (activeClient) transmit(activeClient, { type: 'observation:received', observation: body });
+    json(res, 202, { ok: true, id: body.id, activeFloor: floor.get(), queued: true });
   }
   function handleHttp(req: IncomingMessage, res: ServerResponse) {
     if (handleHealth(req, res)) return true;
     const pathname = parseUrl(req)?.pathname;
+    if (pathname === '/api/voice/observation' || pathname === '/api/voice/floor') {
+      if (!authorized(req, server, false)) res.writeHead(403).end();
+      else if (req.method !== 'POST') res.writeHead(405, { Allow: 'POST' }).end();
+      else void handleDuplex(req, res, pathname).catch(() => {
+        if (!res.headersSent && !res.destroyed) json(res, 500, { ok: false, error: 'DUPLEX_REQUEST_FAILED' });
+      });
+      return true;
+    }
     const prefix = '/api/voice/memory';
     if (!pathname?.startsWith(prefix)) return false;
     const route = pathname.slice(prefix.length);
-    const dismiss = /^\/tasks\/([1-9]\d*)\/dismiss$/.exec(route);
+    const taskAction = /^\/tasks\/([1-9]\d*)\/(dismiss|resume)$/.exec(route);
     if (!authorized(req, server, false)) res.writeHead(403).end();
-    else if (!route && req.method === 'GET') json(res, 200, memory.getSnapshot());
+    else if (!route && req.method === 'GET') json(res, 200, snapshotWithRevision());
     else if (!route) res.writeHead(405, { Allow: 'GET' }).end();
-    else if (!dismiss && !['/permanent', '/note', '/reset'].includes(route)) res.writeHead(404).end();
+    else if (!taskAction && !['/permanent', '/note', '/reset'].includes(route)) res.writeHead(404).end();
     else if (req.method !== 'POST' && !(req.method === 'PUT' && ['/permanent', '/note'].includes(route))) {
-      res.writeHead(405, { Allow: dismiss || route === '/reset' ? 'POST' : 'POST, PUT' }).end();
+      res.writeHead(405, { Allow: taskAction || route === '/reset' ? 'POST' : 'POST, PUT' }).end();
     } else {
-      void mutateMemory(req, res, route, dismiss?.[1]).catch(() => {
+      void mutateMemory(req, res, route, taskAction?.[1]).catch(() => {
         if (!res.headersSent && !res.destroyed) json(res, 500, { ok: false, error: 'MEMORY_REQUEST_FAILED' });
       });
     }
@@ -489,6 +652,9 @@ export async function mountVoiceBridge(server: Server, options: VoiceOptions) {
         function release() {
           voiceLease.release(voiceClientId, leaseEpoch);
           activeClient = undefined;
+          session.appliedMemoryRevision = null;
+          session.yieldFloor = undefined;
+          floor.clear();
           session.cancel = undefined;
           activeMode = null;
           shutdown = undefined;
@@ -522,6 +688,7 @@ export async function mountVoiceBridge(server: Server, options: VoiceOptions) {
   server.on('upgrade', upgrade);
   function dispose(): Promise<void> {
     if (!disposed) {
+      floor.clear();
       server.off('upgrade', upgrade);
       shutdown?.();
       const detached = new Promise<void>(resolve => sockets.close(() => resolve()));

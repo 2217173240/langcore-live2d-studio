@@ -213,6 +213,14 @@
   font-weight: 550;
 }
 #voice-lab [data-memory-badge] { margin-inline-start: 6px; }
+#voice-lab [data-memory-revisions] {
+  margin-block: 0 8px;
+  color: var(--md-sys-color-primary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+#voice-lab [data-memory-note-units] { white-space: nowrap; font-variant-numeric: tabular-nums; }
+#voice-lab [data-memory-resume-task] { color: var(--md-sys-color-primary); }
 #voice-lab .lab-memory label,
 #voice-lab .lab-memory h3 {
   font-size: 12px;
@@ -254,7 +262,7 @@
   border-bottom: 1px solid var(--md-sys-color-outline-variant);
 }
 #voice-lab [data-memory-tasks] li > div { width: 100%; }
-#voice-lab [data-memory-tasks] :is(strong, div > span) {
+#voice-lab [data-memory-tasks] :is(strong, div > span:first-child) {
   flex: 1 1 90px;
   min-width: 0;
   white-space: pre-wrap;
