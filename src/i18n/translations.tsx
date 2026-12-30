@@ -1,3 +1,4 @@
+import { traditionalPartLabel } from './partLabels.zh-TW';
 import type { CommandTab } from '../components/commandMenu';
 import type { Md3Backdrop } from '../stage/md3Backdrops';
 import type { PetMenuLabels } from '../types/petBridge';
@@ -38,7 +39,9 @@ export function detectInitialLocale(): Locale {
     // ignore storage errors
   }
   const nav = (navigator.language || 'zh-CN').toLowerCase();
-  if (nav.startsWith('zh-tw') || nav.startsWith('zh-hk') || nav.startsWith('zh-hant')) return 'zh-TW';
+  // Script takes priority over region (e.g. zh-Hans-HK is Simplified).
+  if (/^zh(?:-[a-z]{3})?-hans(?:-|$)/.test(nav)) return 'zh-CN';
+  if (/^zh(?:-[a-z]{3})?-hant(?:-|$)/.test(nav) || /^zh-(?:tw|hk|mo)(?:-|$)/.test(nav)) return 'zh-TW';
   if (nav.startsWith('zh')) return 'zh-CN';
   if (nav.startsWith('ja')) return 'ja';
   if (nav.startsWith('ko')) return 'ko';
@@ -2906,7 +2909,8 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children
       },
       getPartLabel: (part) => {
         if (locale === 'zh-CN' || locale === 'zh-TW') {
-          return part.nameZh.replace(/（[^）]*）/g, '').trim();
+          const name = part.nameZh.replace(/（[^）]*）/g, '').trim();
+          return locale === 'zh-TW' ? traditionalPartLabel(name) : name;
         }
         return part.name;
       },

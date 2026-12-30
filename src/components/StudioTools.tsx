@@ -130,7 +130,7 @@ export function StudioTools(p: Props) {
     action();
   };
   const aboutLabel = { 'zh-CN': '项目介绍', 'zh-TW': '專案介紹', en: 'About LangCore', ja: 'プロジェクト紹介', ko: '프로젝트 소개' }[locale];
-  const aboutUrl = locale === 'en' ? 'https://langcore-live2d-studio.togetherconsider.workers.dev/en/about/' : 'https://langcore-live2d-studio.togetherconsider.workers.dev/about/';
+  const aboutUrl = locale === 'zh-TW' ? 'https://langcore-live2d-studio.togetherconsider.workers.dev/zh-TW/about/' : locale === 'en' ? 'https://langcore-live2d-studio.togetherconsider.workers.dev/en/about/' : 'https://langcore-live2d-studio.togetherconsider.workers.dev/about/';
   const sources = [
     [aboutUrl, aboutLabel, aboutLabel, <CircleHelp aria-hidden="true" />],
     [QQ_GROUP_URL, t.qqLabel, t.qqTooltip, <QQLogoIcon />],

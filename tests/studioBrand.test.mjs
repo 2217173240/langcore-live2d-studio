@@ -27,7 +27,7 @@ test('desktop and mobile toolbars omit the standalone brand, retaining character
 });
 
 const singlePack = !existsSync(new URL("../public/characters/", import.meta.url));
-for (const file of ['README.md', 'README.en.md', 'docs/README.ja.md', 'docs/README.ko.md']) {
+for (const file of ['README.md', 'README.en.md', 'docs/README.zh-TW.md', 'docs/README.ja.md', 'docs/README.ko.md']) {
   test(`${file} retains the project community links without company promotion`, { skip: singlePack }, () => {
     const text = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
     assert.doesNotMatch(text, /mp\.weixin\.qq\.com|wechat-feature\.jpg/i);

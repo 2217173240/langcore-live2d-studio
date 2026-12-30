@@ -4,27 +4,27 @@ import test from 'node:test';
 
 const root = new URL('../', import.meta.url);
 const singlePack = !existsSync(new URL('public/characters/', root));
-const guides = ['README.md', 'README.en.md', 'docs/README.ja.md', 'docs/README.ko.md'];
+const guides = ['README.md', 'README.en.md', 'docs/README.zh-TW.md', 'docs/README.ja.md', 'docs/README.ko.md'];
 
 // Each row identifies one topic in the reading order. Keep translations free to rephrase it.
 const outline = [
   ['title', 1, /LangCore Live2D Studio/],
-  ['preview', 2, /实机预览|Studio preview|実機プレビュー|실행 화면/i],
-  ['turns', 3, /头部转动|Head turns|顔の向き|고개 돌리기/i],
+  ['preview', 2, /实机预览|預覽|實機預覽|Studio preview|実機プレビュー|실행 화면/i],
+  ['turns', 3, /头部转动|頭部轉動|Head turns|顔の向き|고개 돌리기/i],
   ['demo', 2, /IRIS · Silk/],
-  ['gallery', 2, /角色胶囊|Character gallery|キャラクター一覧|캐릭터 갤러리/i],
+  ['gallery', 2, /角色胶囊|角色膠囊|Character gallery|キャラクター一覧|캐릭터 갤러리/i],
   ['collection', 2, /AI 娘合集|AI Girls|AI娘|AI 소녀/i],
-  ['start', 2, /快速开始|Quick start|クイックスタート|빠른 시작/i],
-  ['local', 3, /本地运行|Run locally|ローカル|로컬 실행/i],
-  ['character', 2, /制作角色|Build a character|キャラクター制作|캐릭터 제작/i],
-  ['layers', 3, /四轮拆件|Four-pass|4 パス|4단계/i],
+  ['start', 2, /快速开始|快速開始|Quick start|クイックスタート|빠른 시작/i],
+  ['local', 3, /本地运行|本機執行|Run locally|ローカル|로컬 실행/i],
+  ['character', 2, /制作角色|製作角色|Build a character|キャラクター制作|캐릭터 제작/i],
+  ['layers', 3, /四轮拆件|四輪拆件|Four-pass|4 パス|4단계/i],
   ['extensions', 2, /GitHub.*\?pkg=owner\/repo/],
-  ['workshop', 2, /创意工坊|Community Workshop/i],
-  ['links', 2, /相关链接|Links|関連リンク|관련 링크/i],
-  ['contributors', 2, /核心贡献者|Contributors|貢献者|기여자/i],
-  ['thanks', 3, /致谢|Acknowledgements|謝辞|감사의 글/i],
-  ['contribute', 2, /如何贡献|Contributing|貢献方法|기여 방법/i],
-  ['license', 2, /开源协议|License|ライセンス|라이선스/i],
+  ['workshop', 2, /创意工坊|創意工坊|Community Workshop/i],
+  ['links', 2, /相关链接|相關連結|Links|関連リンク|관련 링크/i],
+  ['contributors', 2, /核心贡献者|核心貢獻者|Contributors|貢献者|기여자/i],
+  ['thanks', 3, /致谢|致謝|Acknowledgements|謝辞|감사의 글/i],
+  ['contribute', 2, /如何贡献|如何貢獻|Contributing|貢献方法|기여 방법/i],
+  ['license', 2, /开源协议|開源授權|License|ライセンス|라이선스/i],
 ];
 
 function anchors(markdown) {
@@ -77,13 +77,13 @@ for (const guide of guides) {
     for (const command of ['pnpm install', 'pnpm run dev', 'pnpm run build', 'pnpm run deploy']) {
       assert.ok(local.includes(command), command);
     }
-    assert.match(start, /隐私模式|privacy mode|プライバシーモード|프라이버시 모드/i);
-    assert.match(start, /预览|preview|プレビュー|미리보기/i);
-    assert.match(start, /麦克风|microphone|マイク|마이크/i);
-    assert.match(start, /停止采集|stop capture|取得を停止|수집을 중지/i);
-    assert.match(start, /云端|cloud|クラウド|클라우드/i);
-    assert.match(start, /密钥|API key|API キー|API 키/i);
-    assert.match(start, /发送给|sends your text|送信され|전송됩니다/i);
+    assert.match(start, /隐私模式|隱私模式|privacy mode|プライバシーモード|프라이버시 모드/i);
+    assert.match(start, /预览|預覽|preview|プレビュー|미리보기/i);
+    assert.match(start, /麦克风|麥克風|microphone|マイク|마이크/i);
+    assert.match(start, /停止采集|停止採集|stop capture|取得を停止|수집을 중지/i);
+    assert.match(start, /云端|雲端|cloud|クラウド|클라우드/i);
+    assert.match(start, /密钥|金鑰|API key|API キー|API 키/i);
+    assert.match(start, /发送给|傳送給|sends your text|送信され|전송됩니다/i);
     assert.match(sections.extensions, /postMessage/);
     assert.match(sections.links, /livliv-dev\/player/);
     for (const name of ['78percent', 'r-earth-or', 'monologue1555', 'BEIzzI-awa', '5tarry67', '2217173240', 'Molinzzj', 'HankGrimm']) {
@@ -96,3 +96,18 @@ for (const guide of guides) {
     }
   });
 }
+
+test('all five READMEs expose the same language navigation and both live sites', { skip: singlePack }, () => {
+  const labels = ['简体中文', '繁體中文', 'English', '日本語', '한국어'];
+  for (const [i, guide] of ['README.md', 'docs/README.zh-TW.md', 'README.en.md', 'docs/README.ja.md', 'docs/README.ko.md'].entries()) {
+    const url = new URL(guide, root);
+    const text = readFileSync(url, 'utf8');
+    const nav = text.match(/<p>\s*([\s\S]*?)<\/p>/)?.[1];
+    assert.ok(nav, guide);
+    assert.ok(nav.includes('<strong>' + labels[i] + '</strong>'), guide);
+    for (const lang of labels) assert.ok(nav.includes(lang), guide + lang);
+    for (const site of ['https://langcore-live2d-studio.togetherconsider.workers.dev/', 'https://live2d.misakamikoto.tech/']) {
+      assert.ok(text.includes(site), guide);
+    }
+  }
+});

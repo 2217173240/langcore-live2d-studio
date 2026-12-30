@@ -42,7 +42,7 @@ jobs:
               if (/^scripts\/nb3-batch-split\/README(?:\.[^/]+)?\.md$/i.test(norm)) return true;
               if (/^docs\/[^/]+\.md$/i.test(norm)) {
                 const lower = norm.toLowerCase();
-                if (lower === 'docs/assets_license.md' || lower === 'docs/readme.ja.md' || lower === 'docs/readme.ko.md') {
+                if (lower === 'docs/assets_license.md' || lower === 'docs/readme.zh-tw.md' || lower === 'docs/readme.ja.md' || lower === 'docs/readme.ko.md') {
                   return false;
                 }
                 return true;
@@ -150,7 +150,7 @@ jobs:
               if (/^scripts\/nb3-batch-split\/README(?:\.[^/]+)?\.md$/i.test(norm)) return true;
               if (/^docs\/[^/]+\.md$/i.test(norm)) {
                 const lower = norm.toLowerCase();
-                if (lower === 'docs/assets_license.md' || lower === 'docs/readme.ja.md' || lower === 'docs/readme.ko.md') {
+                if (lower === 'docs/assets_license.md' || lower === 'docs/readme.zh-tw.md' || lower === 'docs/readme.ja.md' || lower === 'docs/readme.ko.md') {
                   return false;
                 }
                 return true;

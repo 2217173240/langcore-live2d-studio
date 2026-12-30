@@ -30,10 +30,10 @@ test('the closed workshop pill loads small crops of listed covers instead of ful
   }
 });
 
-test('all four README indexes follow the same workshop order and attribution as Studio', () => {
+test('all five README indexes follow the same workshop order and attribution as Studio', () => {
   const escape = s => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
   for (const [lang, path] of Object.entries({
-    'zh-CN': 'README.md', en: 'README.en.md', ja: 'docs/README.ja.md', ko: 'docs/README.ko.md',
+    'zh-CN': 'README.md', 'zh-TW': 'docs/README.zh-TW.md', en: 'README.en.md', ja: 'docs/README.ja.md', ko: 'docs/README.ko.md',
   })) {
     const text = readFileSync(file(path), 'utf8');
     const grid = text.split('<!-- WORKSHOP_GRID_START -->')[1].split('<!-- WORKSHOP_GRID_END -->')[0];

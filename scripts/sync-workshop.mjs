@@ -7,6 +7,7 @@ const PIECES_PATH = path.join(REPO_ROOT, 'src', 'workshop', 'pieces.json');
 
 const TARGETS = [
   { file: 'README.md', locale: 'zh-CN', imgPrefix: './docs/workshop/' },
+  { file: 'docs/README.zh-TW.md', locale: 'zh-TW', imgPrefix: './workshop/' },
   { file: 'README.en.md', locale: 'en', imgPrefix: './docs/workshop/' },
   { file: 'docs/README.ja.md', locale: 'ja', imgPrefix: './workshop/' },
   { file: 'docs/README.ko.md', locale: 'ko', imgPrefix: './workshop/' },
@@ -26,6 +27,7 @@ function escapeHtml(str) {
 const INDEX_TITLE = {
   en: 'Works and creators',
   'zh-CN': '作品与创作者',
+  'zh-TW': '作品與創作者',
   ja: '作品と作者',
   ko: '작품과 제작자',
 };

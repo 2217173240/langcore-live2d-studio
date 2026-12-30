@@ -8,6 +8,7 @@ const routes = [
   ['index.html', '/'],
   ['public/about/index.html', '/about/'],
   ['public/en/about/index.html', '/en/about/'],
+  ['public/zh-TW/about/index.html', '/zh-TW/about/'],
 ];
 
 test('canonical pages have distinct titles, descriptions and consistent social previews', () => {
@@ -61,6 +62,7 @@ test('sitemap and the reciprocal language pages are consistent, with real HTML c
     }
     assert.ok(html.includes('hreflang="zh-CN" href="' + base + '/about/"'), route);
     assert.ok(html.includes('hreflang="en" href="' + base + '/en/about/"'), route);
+    assert.ok(html.includes('hreflang="zh-TW" href="' + base + '/zh-TW/about/"'), route);
     assert.ok(!/<script\b/i.test(html), route);
     assert.match(html, /AGPL-3\.0-only/);
     assert.match(html, /CC BY-NC-ND 4\.0/);

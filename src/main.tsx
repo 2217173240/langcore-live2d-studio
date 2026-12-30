@@ -1,7 +1,7 @@
 import { Component, StrictMode, Suspense, lazy, type ErrorInfo, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
-import { I18nProvider } from './i18n/translations';
+import { detectInitialLocale, I18nProvider } from './i18n/translations';
 import { installFastTooltips } from './utils/fastTooltip';
 
 const App = lazy(() => import('./App'));
@@ -27,8 +27,8 @@ interface BoundaryCopy {
 }
 
 function getBoundaryCopy(): BoundaryCopy {
-  const lang = typeof navigator !== 'undefined' ? (navigator.language || '').toLowerCase() : 'en';
-  if (lang.startsWith('zh-tw') || lang.startsWith('zh-hk') || lang.startsWith('zh-hant')) {
+  const lang = detectInitialLocale();
+  if (lang === 'zh-TW') {
     return {
       title: '介面載入發生問題',
       body: '請重試或重新整理頁面以恢復。',

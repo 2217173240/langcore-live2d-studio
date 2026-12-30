@@ -95,6 +95,7 @@ test('pr-check classifier skips only pure docs/meta files and keeps runtime/test
     'docs/workshop/sample.jpg',
     'README.md',
     'README.en.md',
+    'docs/README.zh-TW.md',
     'docs/README.ja.md',
     'docs/README.ko.md',
     'src/App.tsx',
@@ -155,7 +156,9 @@ test('workflows preserve required concurrency, job name, and deploy runtime asse
   const deploy = fs.readFileSync(path.join(REPO_ROOT, '.github', 'workflows', 'deploy.yml'), 'utf8');
   assert.match(deploy, /cancel-in-progress:\s*false/);
   assert.match(deploy, /ELECTRON_SKIP_BINARY_DOWNLOAD:\s*'1'/);
-  assert.match(deploy, /release:\s*\n\s*types:\s*\[published\]/);
+  assert.doesNotMatch(deploy, /release:\s*\n\s*types:\s*\[published\]/);
+  assert.match(deploy, /environment:\s*production/);
+  assert.match(deploy, /github\.ref == 'refs\/heads\/main'/);
   assert.match(deploy, /workflow_dispatch:/);
   for (const bundled of ['docs/SOURCE_ZIP.txt', 'docs/ASSETS_LICENSE.md', 'docs/workshop', 'docs/qq-group.png', 'docs/nano-banana.svg', "'tests/**'", "'scripts/qa/**'", "'scripts/rigkit/**'", "'scripts/texture-viewer/**'"]) {
     assert.ok(!deploy.includes(bundled), `deploy.yml paths-ignore must not exclude ${bundled}`);
