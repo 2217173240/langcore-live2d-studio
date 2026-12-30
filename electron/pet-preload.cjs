@@ -67,6 +67,12 @@ contextBridge.exposeInMainWorld('petAPI', {
   getMainState() {
     return ipcRenderer.invoke('pet:get-main-state');
   },
+  getWindowGeometry() {
+    return ipcRenderer.invoke('pet:get-window-geometry');
+  },
+  onWindowGeometryChanged(cb) {
+    return subscribe('pet:window-geometry-changed', cb);
+  },
   showContextMenu() {
     ipcRenderer.send('pet:show-context-menu');
   },

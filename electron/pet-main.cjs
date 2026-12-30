@@ -143,6 +143,7 @@ lockedForwardFallback = shouldForwardLockedMouseEvents({
 });
 
 let win = null;
+let viewRevision = 0;
 let tray = null;
 let cursorTimer = null;
 let playbackTimer = null;
@@ -961,7 +962,27 @@ function isPetSender(event) {
   return Boolean(win && !win.isDestroyed() && event && event.sender === win.webContents);
 }
 
+function readWindowGeometry() {
+  if (isQuitting || !win || win.isDestroyed() || win.webContents.isDestroyed() ||
+      !isAllowedLocalOrigin(win.webContents.getURL())) return null;
+  const boundsDip = win.getBounds();
+  const display = screen.getDisplayMatching(boundsDip);
+  if (!display) return null;
+  return { boundsDip, displayBoundsDip: display.bounds, scaleFactor: display.scaleFactor, viewRevision };
+}
+
+function onWindowGeometryChanged() {
+  viewRevision++;
+  const geometry = readWindowGeometry();
+  if (geometry) win.webContents.send('pet:window-geometry-changed', geometry);
+}
+
 function setupIpc() {
+  ipcMain.handle('pet:get-window-geometry', (event) => {
+    if (!isPetSender(event) || event.senderFrame !== win.webContents.mainFrame) return null;
+    return readWindowGeometry();
+  });
+
   // Chromium coalesces hidden page timers to seconds. Only wake the renderer
   // when its current clip is due, never run a background animation clock.
   ipcMain.on('pet:playback-deadline', (event, id, delay) => {
@@ -1260,10 +1281,13 @@ function createPetWindow() {
   };
   win.on('show', () => onVisibility(true));
   win.on('hide', () => onVisibility(false));
+  win.on('move', onWindowGeometryChanged);
+  win.on('resize', onWindowGeometryChanged);
   // While hidden, keep the user's position in case the monitor returns before the next show.
   const onDisplayChange = (_event, _display, changedMetrics) => {
     if (trayState.visible) recoverWindowBounds();
     if (changedMetrics?.includes('scaleFactor')) applyWindowShape(win);
+    onWindowGeometryChanged();
   };
   screen.on('display-added', onDisplayChange);
   screen.on('display-removed', onDisplayChange);

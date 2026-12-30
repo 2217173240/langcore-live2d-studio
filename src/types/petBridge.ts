@@ -1,4 +1,5 @@
 import type { Locale } from '../i18n/translations';
+import type { FocusPoint } from '../engine/spatialFocus';
 import type {
   FaceTrackingConfig,
   ParamValues,
@@ -26,6 +27,9 @@ export interface PetSyncState {
   characters: PetCharacterOption[];
   trackingMode: TrackingMode;
   cursorEyesOnly?: boolean;
+  autoExpression?: boolean;
+  /** Omit to keep the current observation, send null to release it. */
+  focusTarget?: FocusPoint | null;
   holdLastPose?: boolean;
   activeExpressionId: string;
   trackingConfig: FaceTrackingConfig;
@@ -131,7 +135,18 @@ export interface PetMainStateSnapshot {
   captureProtectionSupported: boolean;
 }
 
+type DipBounds = Readonly<{ x: number; y: number; width: number; height: number }>;
+
+export interface PetWindowGeometry {
+  readonly boundsDip: DipBounds;
+  readonly displayBoundsDip: DipBounds;
+  readonly scaleFactor: number;
+  readonly viewRevision: number;
+}
+
 export interface PetElectronAPI {
+  getWindowGeometry?: () => Promise<PetWindowGeometry | null>;
+  onWindowGeometryChanged?: (cb: (geometry: PetWindowGeometry) => void) => () => void;
   schedulePlaybackCheck?: (callback: () => void, delay: number) => () => void;
   setMousePassthrough: (passthrough: boolean, ctrlUnlockArmed?: boolean) => void;
   startDrag: () => void;
