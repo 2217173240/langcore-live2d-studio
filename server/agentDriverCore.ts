@@ -506,6 +506,7 @@ function sanitizeCapabilities(
     props,
     supportsPlaybackId: obj.supportsPlaybackId === true,
     ...(obj.supportsScopedInterrupt === true ? { supportsScopedInterrupt: true } : {}),
+    ...(obj.supportsParallelGesture === true ? { supportsParallelGesture: true } : {}),
     canRecord: Boolean(obj.canRecord) && obj.supportsPlaybackId === true,
     ...(obj.paused === true ? { paused: true } : {}),
   };

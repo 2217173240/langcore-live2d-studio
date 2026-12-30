@@ -13,7 +13,7 @@ export function voiceDevPlugin(options: VoiceOptions = { mode: 'sim', maxDuratio
       try {
         await mountVoiceBridge(server.httpServer, options);
       } catch {
-        server.config.logger.warn('Voice bridge unavailable. Check the local development configuration.');
+        server.config.logger?.warn('Voice bridge unavailable. Check the local development configuration.');
       }
     },
   };

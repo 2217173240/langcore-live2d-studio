@@ -11,7 +11,8 @@ export async function inspectLocalRig(task, { signal }) {
     if (!response.ok) throw new Error('Rig fetch failed: ' + response.status);
     manifest = await response.json();
   } else {
-    const { readFile } = await import('node:fs/promises');
+    const fsModule = 'node:' + 'fs/promises';
+    const { readFile } = await import(/* @vite-ignore */ fsModule);
     const raw = await readFile(new URL('../../public/model/rig.json', import.meta.url), { encoding: 'utf8', signal });
     manifest = JSON.parse(raw);
   }

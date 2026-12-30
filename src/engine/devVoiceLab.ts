@@ -1,6 +1,5 @@
 import type { AgentDriverEngine } from './agentDriver';
 import type { FocusPoint } from './spatialFocus';
-import { getAllCharacterPacks } from '../characters/registry';
 
 export interface VoiceLabHostHooks {
   setFocusPoint?: (focus: FocusPoint | null) => void;
@@ -21,10 +20,6 @@ declare global {
   }
 }
 
-function preferredDemoCharacter() {
-  return getAllCharacterPacks().some(pack => pack.id === 'ai-claude-work') ? 'ai-claude-work' : 'default';
-}
-
 /** Explicit loopback opt-in for Studio, browser previews and Electron development windows. */
 export function attachDevVoiceLab(
   engine: AgentDriverEngine, selectedBuiltin?: () => string, hostHooks: VoiceLabHostHooks = {}
@@ -36,7 +31,7 @@ export function attachDevVoiceLab(
 
   const hooks: VoiceInspection = Object.freeze({
     ...hostHooks,
-    getPreferredDemoCharacter: hostHooks.getPreferredDemoCharacter ?? preferredDemoCharacter,
+    getPreferredDemoCharacter: hostHooks.getPreferredDemoCharacter ?? (() => 'default'),
     getCharacter: selectedBuiltin ?? (() => 'default'),
     getTelemetry: () => Object.freeze(engine.getPlaybackTelemetry()),
     setFocusPoint: hostHooks.setFocusPoint ?? ((point: FocusPoint | null) => engine.setFocusTarget(point)),

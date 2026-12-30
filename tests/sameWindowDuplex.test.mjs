@@ -209,10 +209,16 @@ test('an operation-specific stop leaves the other gesture and the stream untouch
 });
 
 test('voice plugin accepts a real loopback development socket and stays detached in other modes', async t => {
+  const previousNodeEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'development';
+  t.after(() => {
+    if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previousNodeEnv;
+  });
   const plugin = voiceDevPlugin();
   assert.equal(plugin.apply, 'serve');
   const httpServer = createServer();
-  const configure = (mode, host) => plugin.configureServer({ httpServer, config: { mode, server: { host } } });
+  const configure = (mode, host) => plugin.configureServer({ httpServer, config: { mode, server: { host }, logger: { warn() {} } } });
   await configure('production', '127.0.0.1');
   await configure('development', '0.0.0.0');
   assert.equal(httpServer.listenerCount('upgrade'), 0);

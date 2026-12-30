@@ -161,6 +161,7 @@ export interface AgentClientCapabilities {
   supportsPlaybackId?: boolean;
   /** Can address individual tracks and operations without a global stop. */
   supportsScopedInterrupt?: boolean;
+  supportsParallelGesture?: boolean;
   /** True when this client has paused local playback (e.g. Studio while Desktop Pet owns rendering). */
   paused?: boolean;
 }
