@@ -1,8 +1,17 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import ts from 'typescript';
 import { createTaskController, inspectLocalRig, createAvatarToolDispatcher } from '../../scripts/experiments/task-controller.mjs';
 
 const spec = (taskId, revision = 1) => ({ taskId, revision, idempotencyKey: taskId + '-' + revision });
+
+test('the browser task controller has no static node: imports', async () => {
+  const url = new URL('../../scripts/experiments/task-controller.mjs', import.meta.url);
+  const source = ts.createSourceFile(url.pathname, await readFile(url, 'utf8'), ts.ScriptTarget.Latest);
+  const imports = source.statements.filter(s => ts.isImportDeclaration(s) || ts.isExportDeclaration(s));
+  assert.deepEqual(imports.map(s => s.moduleSpecifier?.text).filter(name => name?.startsWith('node:')), []);
+});
 
 test('independent approvals run concurrently, stopSpeech leaves both tasks and results alone', async () => {
   const running = new Set();

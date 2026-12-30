@@ -21,6 +21,33 @@ export interface VoiceOptions {
 const liveBase = 'wss://api.moss.cn/v1/realtime';
 const liveUrl = liveBase + '?model=moss-live-1.1';
 const path = '/ws/voice';
+type ConnectionOptions = VoiceOptions & {
+  avatarDispatch: 'server' | 'client';
+  maxDurationSec: number;
+  explicitLive: boolean;
+};
+
+function parseUrl(req: IncomingMessage) {
+  try { return new URL(req.url ?? '', 'http://127.0.0.1'); }
+  catch { return null; }
+}
+
+function connectionOptions(query: URLSearchParams, options: VoiceOptions): ConnectionOptions | null {
+  for (const name of ['mode', 'maxDurationSec', 'avatarDispatch']) {
+    if (query.getAll(name).length > 1) return null;
+  }
+  const mode = query.get('mode') ?? options.mode;
+  const avatarDispatch = query.get('avatarDispatch') ?? 'server';
+  const cap = options.maxDurationSec ?? 300;
+  const seconds = Number(query.get('maxDurationSec') ?? cap);
+  if ((mode !== 'sim' && mode !== 'moss-live') ||
+      (options.upstreamUrl !== undefined && mode !== options.mode) ||
+      (avatarDispatch !== 'server' && avatarDispatch !== 'client') ||
+      !Number.isFinite(seconds) || seconds <= 0) return null;
+  return { ...options, mode, avatarDispatch, maxDurationSec: Math.min(seconds, cap),
+    explicitLive: query.get('mode') === 'moss-live' };
+}
+
 function endpoint(options: VoiceOptions) {
   const { mode, upstreamUrl } = options;
   if (mode === 'moss-live' && (upstreamUrl === undefined || upstreamUrl === liveBase || upstreamUrl === liveUrl)) return liveUrl;
@@ -38,7 +65,7 @@ function reject(ws: WebSocket, code: string) {
   ws.close(1008);
 }
 
-function connect(client: WebSocket, options: VoiceOptions, origin: string, release: () => void) {
+function connect(client: WebSocket, options: ConnectionOptions, origin: string, release: () => void) {
   const url = endpoint(options);
   const live = options.mode === 'moss-live';
   // 模拟端只使用一次性本地标识，绝不读取或转发生产凭据。
@@ -48,15 +75,20 @@ function connect(client: WebSocket, options: VoiceOptions, origin: string, relea
     release();
     return;
   }
+  if (live && !options.explicitLive) {
+    reject(client, 'LIVE_MODE_REQUIRED');
+    release();
+    return;
+  }
   const upstream = new WebSocket(url, {
     headers: { Authorization: 'Bearer ' + credential }, followRedirects: false, handshakeTimeout: 5000,
     maxPayload: MAX_OUTPUT_BYTES, perMessageDeflate: false,
   });
-  const dispatch = createAvatarToolDispatcher(options.agentOrigin ?? origin);
+  const dispatch = options.avatarDispatch === 'server' ? createAvatarToolDispatcher(options.agentOrigin ?? origin) : null;
   const tasks = createTaskController();
   let done = false;
   let closing: NodeJS.Timeout | undefined;
-  const deadline = setTimeout(() => close('duration_limit'), (options.maxDurationSec ?? 300) * 1000);
+  const deadline = setTimeout(() => close('duration_limit'), options.maxDurationSec * 1000);
 
   function finish(error?: string) {
     if (done) return;
@@ -93,7 +125,7 @@ function connect(client: WebSocket, options: VoiceOptions, origin: string, relea
         transmit(client, frame);
         finish();
         return;
-      } else if (action === 'response.function_call_arguments.done') {
+      } else if (action === 'response.function_call_arguments.done' && dispatch) {
         void dispatch(data).then(
           (output: unknown) => wire.toolResult(data.call_id, output),
           () => wire.toolResult(data.call_id, { error: 'AVATAR_ACTION_UNCONFIRMED' }),
@@ -111,6 +143,12 @@ function connect(client: WebSocket, options: VoiceOptions, origin: string, relea
   function control(m: Record<string, any>) {
     const cmd = m.type ?? m.action;
     if (cmd === 'session.close' || cmd === 'voice:close') return close('hangup');
+    if (cmd === 'voice:start') {
+      if (m.mode !== options.mode || (m.maxDurationSec !== undefined && m.maxDurationSec !== options.maxDurationSec)) {
+        transmit(client, { type: 'voice:error', code: 'START_MISMATCH' });
+      }
+      return;
+    }
     if (wire.state !== 'live') return;
     if (cmd === 'playout:receipt' || cmd === 'playout:stopped') {
       const d = m.receipt ?? m.data ?? m;
@@ -119,6 +157,13 @@ function connect(client: WebSocket, options: VoiceOptions, origin: string, relea
       wire.receipt({ ...d, action });
     } else if (cmd === 'session.thinking.append' || cmd === 'session.commentary.append') {
       if (!wire.append({ ...m, action: cmd })) transmit(client, { type: 'voice:error', code: 'APPEND_REJECTED' });
+    } else if (cmd === 'tool:result' && options.avatarDispatch === 'client') {
+      wire.toolResult(m.call_id, m.output);
+    } else if (cmd === 'task:revise') {
+      const { taskId, objective, idempotencyKey } = m;
+      if (!tasks.reviseTask(taskId, { taskId, objective, idempotencyKey })) {
+        transmit(client, { type: 'voice:error', code: 'TASK_UNAVAILABLE' });
+      }
     } else if (cmd === 'task:approve') {
       const handle = tasks.approveTask(m.taskId, m.revision);
       if (!handle) return transmit(client, { type: 'voice:error', code: 'TASK_UNAVAILABLE' });
@@ -181,19 +226,21 @@ export async function mountVoiceBridge(server: Server, options: VoiceOptions) {
   const seconds = options.maxDurationSec ?? 300;
   if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 3600) throw new RangeError('INVALID_DURATION');
   if (options.agentOrigin !== undefined) createAvatarToolDispatcher(options.agentOrigin);
-  const sim = options.mode === 'sim' && options.upstreamUrl === undefined ? await createMossLiveSimServer() : null;
-  const config = { ...options, upstreamUrl: sim?.url ?? options.upstreamUrl };
-  endpoint(config);
+  const defaults = { ...options, maxDurationSec: seconds };
+  if (defaults.mode !== 'sim' || defaults.upstreamUrl !== undefined) endpoint(defaults);
+  let sim: { url: string; close(): Promise<void> } | undefined;
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024, perMessageDeflate: false });
   let occupied = false;
   let settled = Promise.resolve();
   let shutdown: (() => void) | undefined;
   let disposed: Promise<void> | undefined;
   function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
-    if (req.url !== path) return;
+    const parsed = parseUrl(req);
+    if (parsed && parsed.pathname !== path) return;
     const allowed = authorized(req, server);
-    if (!allowed || occupied) {
-      const status = allowed ? '409 Conflict' : '403 Forbidden';
+    const config = parsed && connectionOptions(parsed.searchParams, defaults);
+    if (!allowed || !config || occupied) {
+      const status = !allowed ? '403 Forbidden' : !config ? '400 Bad Request' : '409 Conflict';
       socket.end('HTTP/1.1 ' + status + '\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
       return;
     }
@@ -201,10 +248,32 @@ export async function mountVoiceBridge(server: Server, options: VoiceOptions) {
       occupied = true;
       client.on('error', () => client.terminate());
       settled = new Promise<void>(resolve => {
-        shutdown = connect(client, config, 'http://' + req.headers.host, () => {
+        function release() {
           occupied = false;
           shutdown = undefined;
           resolve();
+        }
+        const origin = 'http://' + req.headers.host;
+        if (config.mode !== 'sim' || config.upstreamUrl !== undefined || sim) {
+          if (config.mode === 'sim' && sim) config.upstreamUrl = sim.url;
+          shutdown = connect(client, config, origin, release);
+          return;
+        }
+        // 建立本地服务期间保留浏览器在 open 时发送的首帧。
+        client.pause();
+        shutdown = () => {
+          client.resume();
+          client.close();
+        };
+        createMossLiveSimServer().then((local: NonNullable<typeof sim>) => {
+          sim = local;
+          if (client.readyState !== WebSocket.OPEN) return release();
+          shutdown = connect(client, { ...config, upstreamUrl: local.url }, origin, release);
+          client.resume();
+        }, () => {
+          reject(client, 'SIM_UNAVAILABLE');
+          client.resume();
+          release();
         });
       });
     });
@@ -227,7 +296,8 @@ export async function createVoiceBridgeServer(options: VoiceOptions = { mode: 's
   const server = createServer((_req, res) => res.writeHead(404).end());
   const dispose = await mountVoiceBridge(server, options);
   server.on('upgrade', (req, socket) => {
-    if (req.url !== path) socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+    const parsed = parseUrl(req);
+    if (parsed && parsed.pathname !== path) socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
   });
   server.listen(0, '127.0.0.1');
   try { await once(server, 'listening'); } catch (error) {

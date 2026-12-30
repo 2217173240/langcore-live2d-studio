@@ -3,7 +3,7 @@ import type { Plugin } from 'vite';
 import { mountVoiceBridge, type VoiceOptions } from './voiceSession.ts';
 
 // 仅在显式注册插件的本地开发服务器上开放，默认运行离线模拟。
-export function voiceDevPlugin(options: VoiceOptions = { mode: 'sim' }): Plugin {
+export function voiceDevPlugin(options: VoiceOptions = { mode: 'sim', maxDurationSec: 300 }): Plugin {
   return {
     name: 'studio-loopback-voice',
     apply: 'serve',

@@ -1,4 +1,3 @@
-import { readFile } from 'node:fs/promises';
 import { parseRigManifest } from 'banana-live2d-player';
 
 const validId = value => typeof value === 'string' && value.length > 0 && value.length <= 512;
@@ -6,9 +5,18 @@ const validId = value => typeof value === 'string' && value.length > 0 && value.
 // 路径和操作由本地应用固定。模型的目标文本只供审批查看。
 export async function inspectLocalRig(task, { signal }) {
   if (task.operation !== 'inspect_local_rig') throw new Error('Unsupported operation');
-  const raw = await readFile(new URL('../../public/model/rig.json', import.meta.url), { encoding: 'utf8', signal });
+  let manifest;
+  if (typeof window !== 'undefined' && typeof fetch === 'function') {
+    const response = await fetch('/model/rig.json', { signal });
+    if (!response.ok) throw new Error('Rig fetch failed: ' + response.status);
+    manifest = await response.json();
+  } else {
+    const { readFile } = await import('node:fs/promises');
+    const raw = await readFile(new URL('../../public/model/rig.json', import.meta.url), { encoding: 'utf8', signal });
+    manifest = JSON.parse(raw);
+  }
   signal.throwIfAborted();
-  const rig = parseRigManifest(JSON.parse(raw));
+  const rig = parseRigManifest(manifest);
   return { layers: rig.parts.length, textures: new Set(rig.parts.map(part => part.src)).size };
 }
 

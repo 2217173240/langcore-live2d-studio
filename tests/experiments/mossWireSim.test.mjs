@@ -33,10 +33,10 @@ function peer(url, origin) {
   };
 }
 
-async function local(t, options = {}) {
+async function local(t, options = {}, query = '') {
   const sim = await createMossLiveSimServer({ requireAuth: true, chunkIntervalMs: 20 });
   const bridge = await createVoiceBridgeServer({ mode: 'sim', upstreamUrl: sim.url, maxDurationSec: 25, ...options });
-  const browser = peer(bridge.url, bridge.origin);
+  const browser = peer(bridge.url + query, bridge.origin);
   t.after(async () => {
     browser.ws.terminate();
     await bridge.close();
@@ -52,6 +52,42 @@ const chunk = (n, ids = run) => ({ type: 'playout:receipt',
 const cue = cue => ({ action: 'sim.control', cue });
 const pulse = Buffer.alloc(640, 0x20);
 const silence = Buffer.alloc(640);
+
+test('client dispatch forwards each tool result once without sending avatar HTTP requests', async t => {
+  const { bridge, log, send, event, frames } = await local(t, {}, '?mode=sim&maxDurationSec=10&avatarDispatch=client');
+  const requests = [];
+  bridge.server.on('request', req => requests.push(req.url));
+  send(cue('count'));
+  await event('session.delegation.created');
+  const calls = frames.filter(m => m.action === 'response.function_call_arguments.done').map(m => m.data);
+  assert.deepEqual(calls.map(call => call.name), ['avatar_express', 'avatar_gesture', 'avatar_look_at']);
+  for (const { call_id, name } of calls) {
+    send({ type: 'tool:result', call_id, output: { browser: name } });
+    send({ type: 'tool:result', call_id, output: { duplicate: true } });
+  }
+  await until(() => log.received.filter(m => m.action === 'response.create').length === calls.length);
+  send({ type: 'session.close' });
+  await event('session.closed');
+  const outputs = log.received.filter(m => m.action === 'conversation.item.create');
+  assert.deepEqual(outputs.map(m => [m.item.call_id, JSON.parse(m.item.output)]),
+    calls.map(call => [call.call_id, { browser: call.name }]));
+  assert.deepEqual(requests, []);
+  assert.equal(frames.some(m => m.type === 'voice:error' || m.action === 'error'), false);
+});
+
+test('task revisions can be retried and only the new revision can be approved', async t => {
+  const { send, event, log } = await local(t, {}, '?avatarDispatch=client');
+  send(cue('count'));
+  await event('session.delegation.created');
+  const change = { type: 'task:revise', taskId: 'A', objective: 'Count textures', idempotencyKey: 'A-v2' };
+  send(change);
+  send(change);
+  send({ type: 'task:approve', taskId: 'A', revision: 1 });
+  await event('voice:error', m => m.code === 'TASK_UNAVAILABLE');
+  send({ type: 'task:approve', taskId: 'A', revision: 2 });
+  await event('session.commentary.appended');
+  assert.deepEqual(log.appends.map(m => [m.delegation_id, m.status]), [['A', 'completed']]);
+});
 
 test('real duplex loopback: gesture during counting, interruption, task correction, final usage', async t => {
   const sim = await createMossLiveSimServer({ requireAuth: true });
@@ -282,6 +318,47 @@ test('missing credentials fail locally with a fixed structured message', async t
   const browser = peer(bridge.url, bridge.origin);
   await once(browser.ws, 'close');
   assert.deepEqual(browser.frames, [{ type: 'voice:error', code: 'MISSING_API_KEY' }]);
+});
+
+test('a missing live key leaves the lazy simulator available across reconnects', async t => {
+  const bridge = await createVoiceBridgeServer({ mode: 'sim', apiKey: '' });
+  t.after(() => bridge.close());
+  const live = peer(bridge.url + '?mode=moss-live', bridge.origin);
+  await once(live.ws, 'close');
+  assert.deepEqual(live.frames, [{ type: 'voice:error', code: 'MISSING_API_KEY' }]);
+  for (const sessionId of ['sim_1', 'sim_2']) {
+    const browser = peer(bridge.url + '?mode=sim&maxDurationSec=10&avatarDispatch=client', bridge.origin);
+    const start = { type: 'voice:start', mode: 'sim', maxDurationSec: 10, scenario: 'normal' };
+    browser.ws.once('open', () => browser.send(start));
+    assert.equal((await browser.event('voice:ready')).sessionId, sessionId);
+    browser.send(start);
+    browser.send({ type: 'voice:start', mode: 'sim' });
+    browser.send({ ...start, mode: 'moss-live' });
+    browser.send({ ...start, maxDurationSec: 11 });
+    browser.send({ type: 'session.close' });
+    await once(browser.ws, 'close');
+    assert.deepEqual(browser.frames.filter(m => m.type === 'voice:error').map(m => m.code),
+      ['START_MISMATCH', 'START_MISMATCH']);
+    assert.equal(browser.frames.filter(m => m.type === 'voice:ready').length, 1);
+    assert.equal(browser.frames.at(-1).action, 'session.closed');
+  }
+});
+
+test('invalid query values fail before upgrade and a request can only narrow the server budget', async t => {
+  const bridge = await createVoiceBridgeServer({ mode: 'sim', maxDurationSec: 0.3, apiKey: '' });
+  t.after(() => bridge.close());
+  for (const query of ['mode=evil', 'mode=', 'mode=sim&mode=moss-live', 'avatarDispatch=bad',
+    'maxDurationSec=', 'maxDurationSec=0', 'maxDurationSec=-1', 'maxDurationSec=Infinity', 'maxDurationSec=NaN']) {
+    assert.equal(await rejected(bridge.url + '?' + query, { origin: bridge.origin }), 400, query);
+  }
+  for (const duration of [999999, 0.1]) {
+    const browser = peer(bridge.url + '?maxDurationSec=' + duration, bridge.origin);
+    await browser.event('voice:ready');
+    browser.send({ type: 'voice:start', mode: 'sim', maxDurationSec: Math.min(duration, 0.3) });
+    await browser.event('session.closed');
+    assert.equal(browser.frames.at(-2).reason, 'duration_limit');
+    assert.equal(browser.frames.some(m => m.type === 'voice:error'), false);
+  }
 });
 
 test('simulator rejects premature media, out-of-order confirmations, impossible progress and stale callbacks', async t => {
