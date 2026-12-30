@@ -12,6 +12,11 @@ export function createMossPcmAdapter({ player, onEvidence = () => {
   let sessionId, delegation, phase = 'initial', generation = 0, active = null, pending = null, gated = false;
   const runs = new Map(), tasks = new Map(), seenTaskEvents = new Set();
   const emit = (kind, extra = {}) => onEvidence({ provider: 'moss', sessionId, kind, ...extra });
+  function stopped(run) {
+    emit('receipt-required', { type: 'playback.stopped', runId: run.run_id, turnId: run.turn_id,
+      ...(run.sequence ? { proof: 'external-playback-progress-required' } :
+        { proof: 'no-media-queued', played_audio_ms: 0 }) });
+  }
   function cut(reason = 'user-hard-stop') {
     const run = active;
     active = null;
@@ -19,9 +24,24 @@ export function createMossPcmAdapter({ player, onEvidence = () => {
       run.state = 'stopped';
     const terminal = player.cancel();
     emit('local-cut', { reason, runId: run?.run_id, turnId: run?.turn_id, terminal });
-    if (run)
-      emit('receipt-required', { type: 'playback.stopped', runId: run.run_id, turnId: run.turn_id, proof: 'external-playback-progress-required' });
+    if (run) stopped(run);
     return terminal;
+  }
+  function cutCurrentRun(runId, turnId, reason = 'local-stop') {
+    const run = runs.get(key({ run_id: runId, turn_id: turnId }));
+    if (!run || gated || phase === 'closed') return false;
+    if (run.state === 'created') {
+      run.state = 'stopped';
+      stopped(run);
+    } else if (run === active) {
+      cut(reason);
+    } else return false;
+    return true;
+  }
+  function retireConnection(reason) {
+    if (gated) return null;
+    gated = true;
+    return cut(reason);
   }
   function fail(reason) {
     gated = true;
@@ -43,7 +63,7 @@ export function createMossPcmAdapter({ player, onEvidence = () => {
       }
       else {
         run.state = 'stopped';
-        emit('receipt-required', { type: 'playback.stopped', runId: run.run_id, turnId: run.turn_id, proof: 'external-playback-progress-required' });
+        stopped(run);
       }
     }
     return output;
@@ -61,10 +81,15 @@ export function createMossPcmAdapter({ player, onEvidence = () => {
       const run = runs.get(key(c));
       if (c.stale || gated || !run || run !== active || run.state !== 'playing')
         return false;
-      const samples = decodePcm16LeBytes(v);
-      if (!samples || !player.append(run.generation, run.sequence++, samples))
+      if (!v.length || v.length % 2 || v.length > 96000)
         return fail('pcm-rejected');
-      emit('chunk-queued', { runId: c.run_id, turnId: c.turn_id, chunkId: c.chunk_id, generation: run.generation, frames: samples.length });
+      // 每个原始块只产生一次证据，播放器按 250 ms 上限切片。
+      for (let offset = 0; offset < v.length; offset += 24000) {
+        const samples = decodePcm16LeBytes(v.subarray(offset, offset + 24000));
+        if (!samples || !player.append(run.generation, run.sequence++, samples))
+          return fail('pcm-rejected');
+      }
+      emit('chunk-queued', { runId: c.run_id, turnId: c.turn_id, chunkId: c.chunk_id, generation: run.generation, frames: v.length / 2 });
       return true;
     }
     if (pending)
@@ -146,16 +171,7 @@ export function createMossPcmAdapter({ player, onEvidence = () => {
       return true;
     }
     if (v.action === 'response.audio.stop') {
-      const run = pair(d) && runs.get(key(d));
-      // A stop can precede the first audio. Retire only the addressed run.
-      if (run?.state === 'created') {
-        run.state = 'stopped';
-        return true;
-      }
-      if (!run || run !== active)
-        return false;
-      cut('provider-stop');
-      return true;
+      return pair(d) && cutCurrentRun(d.run_id, d.turn_id, 'provider-stop');
     }
     if (['response.ended', 'response.interrupted'].includes(v.action) && pair(d)) {
       emit('response-terminal', { runId: d.run_id, turnId: d.turn_id, status: d.status });
@@ -186,10 +202,8 @@ export function createMossPcmAdapter({ player, onEvidence = () => {
     return false;
   }
   return {
-    event, observe, hardCut(reason) {
-      gated = true;
-      return cut(reason);
-    }, get ready() {
+    event, observe, cutCurrentRun, retireConnection, hardCut: retireConnection,
+    get ready() {
       return phase === 'ready';
     }, get sessionId() {
       return sessionId;
