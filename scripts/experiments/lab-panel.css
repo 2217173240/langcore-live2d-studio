@@ -132,6 +132,67 @@
 }
 #voice-lab .lab-error { color: var(--md-sys-color-error); }
 
+#voice-lab .lab-live {
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--md-sys-color-outline-variant);
+}
+#voice-lab .lab-live summary {
+  padding-block: 7px;
+  color: var(--md-sys-color-primary);
+  font-weight: 650;
+  cursor: pointer;
+}
+#voice-lab .lab-live [hidden],
+#voice-lab .lab-offline[hidden] { display: none; }
+#voice-lab .lab-live button {
+  padding-inline: 5px;
+  min-width: 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
+}
+#voice-lab .lab-modes,
+#voice-lab .lab-actions,
+#voice-lab .lab-targets {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  margin-block: 7px;
+}
+#voice-lab .lab-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#voice-lab .lab-modes [aria-pressed="true"],
+#voice-lab .lab-actions [data-voice-action="startSession"] {
+  background: var(--md-sys-color-primary);
+  color: var(--md-sys-color-on-primary);
+}
+#voice-lab .lab-actions [data-voice-action="stopSession"] {
+  color: var(--md-sys-color-on-error);
+  background: var(--md-sys-color-error);
+}
+#voice-lab .lab-session > button {
+  width: 100%;
+  background: transparent;
+  color: var(--md-sys-color-primary);
+}
+#voice-lab .lab-targets {
+  border-top: 1px solid var(--md-sys-color-outline-variant);
+  padding-top: 8px;
+}
+#voice-lab .lab-targets button { border-radius: 18px; }
+#voice-lab [data-voice-telemetry] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  gap: 3px 8px;
+  margin-block: 6px 10px;
+  font-size: 11px;
+}
+#voice-lab [data-voice-telemetry] dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--md-sys-color-on-surface);
+}
+#voice-lab:has(.lab-session:not([hidden])) { max-height: min(76dvh, 680px); }
+
 @media (max-height: 600px) and (orientation: portrait) {
   #voice-lab-body { padding-bottom: 8px; }
   #voice-lab .lab-row { margin-top: 5px; }

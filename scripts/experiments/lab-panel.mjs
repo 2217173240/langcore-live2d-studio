@@ -83,7 +83,73 @@ const copy = {
   },
 };
 
-export function createLabPanel({ onFile, onPlay, onCut, onCheck, onCancel, onClose, getPetPreviewUrl }) {
+const liveCopy = {
+  en: {
+    title: 'Voice lab', section: 'Full-Duplex Live & Co-Gaze', offline: 'Offline Replay', sim: 'MOSS Sim (0 Credits)',
+    demo: 'Switch to Demo', startSession: 'Start Session', stopSession: 'Stop Session',
+    triggerSilentGesture: 'Silent Nod (Mid-Speech)', triggerBargeIn: 'Barge-In (Keep Task)', reviseTask: 'Revise Task A→B',
+    approve: 'Approve rig check', cancel: 'Cancel task', invalidateCoGaze: 'Invalidate View (Scroll)',
+    targets: ['Left Code', 'Center Card', 'Right Console'],
+    simInfo: 'Local counting demo with a background rig check. No microphone or credits.',
+    liveInfo: 'Sends microphone audio through the local proxy to MOSS. Paid session, up to 25 seconds.',
+    fields: ['Status', 'Generation', 'Chunks acknowledged', 'Partial chunk (ms)', 'Evidence', 'Heard', 'Active tasks', 'Usage'],
+    idle: 'Idle', connecting: 'Connecting', ready: 'Ready', speaking: 'Speaking', interrupted: 'Interrupted',
+    closing: 'Closing', closed: 'Closed', error: 'Session failed', failed: 'Action failed',
+  },
+  'zh-CN': {
+    title: '语音实验室', section: '全双工实时对话与共同注视', offline: '离线回放', sim: 'MOSS 模拟（零费用）',
+    demo: '切换演示角色', startSession: '开始会话', stopSession: '结束会话',
+    triggerSilentGesture: '说话时静默点头', triggerBargeIn: '打断并保留任务', reviseTask: '修订任务 A→B',
+    approve: '批准检查角色模型', cancel: '取消任务', invalidateCoGaze: '模拟滚动使视图失效',
+    targets: ['左侧代码', '中间卡片', '右侧控制台'],
+    simInfo: '本地模拟数数，同时检查角色模型。无需麦克风，不扣费。',
+    liveInfo: '麦克风音频将通过本地代理发送至 MOSS。付费会话最长 25 秒。',
+    fields: ['状态', '播放代次', '已确认音频块', '当前块已播毫秒', '播放依据', '已听文本', '进行中任务', '用量回执'],
+    idle: '未开始', connecting: '连接中', ready: '已就绪', speaking: '说话中', interrupted: '已打断',
+    closing: '结束中', closed: '已结束', error: '会话失败', failed: '操作失败',
+  },
+  'zh-TW': {
+    title: '語音實驗室', section: '全雙工即時對話與共同注視', offline: '離線回放', sim: 'MOSS 模擬（零費用）',
+    demo: '切換示範角色', startSession: '開始對話', stopSession: '結束對話',
+    triggerSilentGesture: '說話時無聲點頭', triggerBargeIn: '打斷並保留任務', reviseTask: '修訂任務 A→B',
+    approve: '核准檢查角色模型', cancel: '取消任務', invalidateCoGaze: '模擬捲動使視圖失效',
+    targets: ['左側程式碼', '中央卡片', '右側主控台'],
+    simInfo: '本機模擬數數，同時檢查角色模型。無需麥克風，不扣費。',
+    liveInfo: '麥克風音訊將透過本機代理送至 MOSS。付費對話最長 25 秒。',
+    fields: ['狀態', '播放代次', '已確認音訊區塊', '目前區塊已播毫秒', '播放依據', '已聽文字', '進行中任務', '用量回條'],
+    idle: '尚未開始', connecting: '連線中', ready: '已就緒', speaking: '說話中', interrupted: '已打斷',
+    closing: '結束中', closed: '已結束', error: '對話失敗', failed: '操作失敗',
+  },
+  ja: {
+    title: '音声ラボ', section: '全二重ライブ会話と共同注視', offline: 'オフライン再生', sim: 'MOSS 模擬（無料）',
+    demo: 'デモキャラに切替', startSession: '会話を開始', stopSession: '会話を終了',
+    triggerSilentGesture: '発話中に無言でうなずく', triggerBargeIn: 'タスクを残して中断', reviseTask: 'タスクを変更 A→B',
+    approve: 'モデル確認を承認', cancel: 'タスクを中止', invalidateCoGaze: 'スクロールで視点を解除',
+    targets: ['左のコード', '中央のカード', '右のコンソール'],
+    simInfo: 'ローカルで数を読み上げながらモデルを確認します。マイク不要、無料です。',
+    liveInfo: 'マイク音声をローカルプロキシ経由で MOSS に送信します。有料で最長 25 秒です。',
+    fields: ['状態', '再生世代', '確認済みチャンク', '現在の再生量（ms）', '再生の根拠', '再生済みの文', '実行中のタスク', '利用量'],
+    idle: '待機中', connecting: '接続中', ready: '準備完了', speaking: '発話中', interrupted: '中断',
+    closing: '終了処理中', closed: '終了', error: '接続失敗', failed: '操作失敗',
+  },
+  ko: {
+    title: '음성 실험실', section: '전이중 실시간 대화와 공동 주시', offline: '오프라인 재생', sim: 'MOSS 모의실험 (무료)',
+    demo: '데모 캐릭터로 전환', startSession: '대화 시작', stopSession: '대화 종료',
+    triggerSilentGesture: '말하는 중 조용히 끄덕이기', triggerBargeIn: '작업을 유지하고 끼어들기', reviseTask: '작업 수정 A→B',
+    approve: '모델 검사 승인', cancel: '작업 취소', invalidateCoGaze: '스크롤로 시선 해제',
+    targets: ['왼쪽 코드', '가운데 카드', '오른쪽 콘솔'],
+    simInfo: '로컬에서 숫자를 세며 모델을 검사합니다. 마이크 없이 무료로 실행됩니다.',
+    liveInfo: '마이크 오디오가 로컬 프록시를 통해 MOSS로 전송됩니다. 유료 대화는 최대 25초입니다.',
+    fields: ['상태', '재생 세대', '확인된 청크', '현재 청크 재생량(ms)', '재생 근거', '재생된 텍스트', '진행 중인 작업', '사용량'],
+    idle: '대기 중', connecting: '연결 중', ready: '준비 완료', speaking: '발화 중', interrupted: '중단됨',
+    closing: '종료 중', closed: '종료됨', error: '대화 실패', failed: '작업 실패',
+  },
+};
+
+const fields = ['status', 'generation', 'ackedChunks', 'playedAudioMs', 'evidenceTier', 'heardText', 'activeTasks', 'lastUsage'];
+
+export function createLabPanel({ onFile, onPlay, onCut, onCheck, onCancel, onClose, getPetPreviewUrl,
+  demoId, canSelect, canFocus, onMode, actions }) {
   const panel = document.createElement('aside');
   panel.id = 'voice-lab';
   panel.setAttribute('aria-labelledby', 'voice-lab-title');
@@ -101,6 +167,36 @@ export function createLabPanel({ onFile, onPlay, onCut, onCheck, onCancel, onClo
       </button>
     </header>
     <div id="voice-lab-body">
+      <details class="lab-live">
+        <summary></summary>
+        <div class="lab-modes" role="group">
+          <button type="button" data-voice-mode="offline"></button>
+          <button type="button" data-voice-mode="sim"></button>
+          <button type="button" data-voice-mode="moss-live">MOSS Live 1.1</button>
+        </div>
+        <div class="lab-session" hidden>
+          <p class="lab-notice"></p>
+          <button type="button" data-voice-action="selectDemo"></button>
+          <div class="lab-actions">
+            <button type="button" data-voice-action="startSession"></button>
+            <button type="button" data-voice-action="stopSession"></button>
+            <button type="button" data-voice-action="triggerSilentGesture"></button>
+            <button type="button" data-voice-action="triggerBargeIn"></button>
+            <button type="button" data-voice-action="reviseTask"></button>
+            <button type="button" data-voice-action="approve"></button>
+            <button type="button" data-voice-action="cancel"></button>
+          </div>
+          <div class="lab-targets">
+            <button type="button" data-voice-target="0"></button>
+            <button type="button" data-voice-target="1"></button>
+            <button type="button" data-voice-target="2"></button>
+          </div>
+          <button type="button" data-voice-action="invalidateCoGaze"></button>
+          <p class="lab-error" role="alert" hidden></p>
+          <dl data-voice-telemetry>${fields.map(key => `<dt></dt><dd data-field="${key}"></dd>`).join('')}</dl>
+        </div>
+      </details>
+      <div class="lab-offline">
       <p class="lab-privacy"></p>
       <p id="voice-lab-format"></p>
       <div class="lab-row lab-file">
@@ -120,6 +216,7 @@ export function createLabPanel({ onFile, onPlay, onCut, onCheck, onCancel, onClo
       <div class="lab-row lab-assets">
         <button type="button" class="lab-check"></button>
         <span id="voice-lab-check" role="status"></span>
+      </div>
       </div>
       <div class="lab-row lab-pet">
         <span id="voice-lab-handoff"></span>
@@ -141,6 +238,72 @@ export function createLabPanel({ onFile, onPlay, onCut, onCheck, onCancel, onClo
   const readout = playback.parentElement;
   const assets = find('#voice-lab-check');
   const handoff = find('#voice-lab-handoff');
+  const section = find('.lab-live');
+  const controls = Object.fromEntries([...section.querySelectorAll('[data-voice-action]')]
+    .map(button => [button.dataset.voiceAction, button]));
+  const modes = section.querySelectorAll('[data-voice-mode]');
+  const targets = section.querySelectorAll('[data-voice-target]');
+  const alert = find('.lab-session .lab-error');
+  let snapshot = actions.getTelemetry();
+  let liveLabels;
+
+  function renderLive() {
+    const { mode, status, activeTasks, lastError, focus } = snapshot;
+    const offline = mode === 'offline';
+    const running = !['idle', 'closed', 'error'].includes(status);
+    const ready = ['ready', 'speaking', 'interrupted'].includes(status);
+    find('h2').textContent = offline ? labels.title : liveLabels.title;
+    find('.lab-offline').hidden = !offline;
+    find('.lab-session').hidden = offline;
+    for (const tab of modes) {
+      const selected = tab.dataset.voiceMode === mode;
+      tab.setAttribute('aria-pressed', String(selected));
+      tab.disabled = running && !selected;
+    }
+    if (offline) return;
+    find('.lab-notice').textContent = mode === 'sim' ? liveLabels.simInfo : liveLabels.liveInfo;
+    controls.selectDemo.disabled = !canSelect || running;
+    controls.startSession.hidden = running;
+    controls.stopSession.hidden = !running;
+    controls.stopSession.disabled = status === 'closing';
+    controls.triggerSilentGesture.disabled = !ready;
+    controls.triggerBargeIn.disabled = status !== 'speaking';
+    controls.reviseTask.disabled = !ready || !activeTasks.some(task => mode !== 'sim' || task.taskId === 'A');
+    controls.approve.hidden = !activeTasks.some(task => task.status === 'proposed');
+    controls.cancel.hidden = !activeTasks.length;
+    for (const target of targets) target.disabled = !ready || !canFocus;
+    controls.invalidateCoGaze.disabled = !focus;
+    alert.hidden = !lastError;
+    alert.textContent = lastError ? liveLabels.failed + ' · ' + lastError : '';
+    for (const key of fields) {
+      const cell = find(`[data-field="${key}"]`);
+      let value = snapshot[key];
+      if (key === 'activeTasks') value = activeTasks.map(task => task.taskId).join(', ');
+      if (key === 'lastUsage' && value) value = JSON.stringify(value);
+      if (key === 'status') value = liveLabels[status];
+      cell.textContent = value === '' || value == null ? '—' : String(value);
+    }
+  }
+
+  function updateLive(next) {
+    if (next.mode !== snapshot.mode) section.open = true;
+    snapshot = next;
+    renderLive();
+  }
+
+  async function perform(action, ...args) {
+    try {
+      await actions[action](...args);
+    } catch (error) {
+      if (snapshot.status === 'closing' || snapshot.status === 'closed') return;
+      alert.hidden = false;
+      alert.textContent = liveLabels.failed + (snapshot.lastError ? ' · ' + snapshot.lastError : '');
+      console.error('Voice lab action failed', error);
+    }
+  }
+  for (const tab of modes) tab.onclick = () => onMode(tab.dataset.voiceMode);
+  for (const [action, button] of Object.entries(controls)) button.onclick = () => perform(action);
+  for (const target of targets) target.onclick = () => perform('setCoGazeTarget', Number(target.dataset.voiceTarget));
   const preview = getPetPreviewUrl ? document.createElement('a') : null;
   if (preview) {
     preview.target = '_blank';
@@ -190,7 +353,18 @@ export function createLabPanel({ onFile, onPlay, onCut, onCheck, onCancel, onClo
 
   function localize() {
     labels = copy[document.documentElement.lang] ?? copy.en;
-    find('h2').textContent = labels.title;
+    liveLabels = liveCopy[document.documentElement.lang] ?? liveCopy.en;
+    find('summary').textContent = liveLabels.section;
+    find('.lab-modes').setAttribute('aria-label', liveLabels.section);
+    for (const tab of modes) {
+      if (tab.dataset.voiceMode !== 'moss-live') tab.textContent = liveLabels[tab.dataset.voiceMode];
+    }
+    for (const [action, button] of Object.entries(controls)) {
+      button.textContent = action === 'selectDemo' ? liveLabels.demo + ' · ' + demoId : liveLabels[action];
+    }
+    targets.forEach((target, index) => { target.textContent = liveLabels.targets[index]; });
+    section.querySelectorAll('dt').forEach((term, index) => { term.textContent = liveLabels.fields[index]; });
+    renderLive();
     find('.lab-privacy').textContent = labels.privacy;
     find('#voice-lab-format').textContent = labels.format;
     handoff.textContent = preview ? labels.handoff : labels.returnAudio;
@@ -250,5 +424,5 @@ export function createLabPanel({ onFile, onPlay, onCut, onCheck, onCancel, onClo
     language.disconnect();
     panel.remove();
   }
-  return { update, destroy };
+  return { update, updateLive, destroy };
 }

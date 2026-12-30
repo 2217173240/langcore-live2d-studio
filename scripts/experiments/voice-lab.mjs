@@ -1,4 +1,5 @@
 import { createLabPanel } from './lab-panel.mjs';
+import { createLiveSession } from './live-session.mjs';
 import { createLocalRigTask } from './local-rig-task.mjs';
 import { createVoiceReplay } from './voice-replay.mjs';
 
@@ -69,12 +70,41 @@ function wavDuration(bytes) {
   return 0;
 }
 
-export function mountVoiceLab(engine, getPetPreviewUrl) {
+export function mountVoiceLab(engine, getPetPreviewUrl, hostHooks = {}) {
   let closed = false, fileVersion = 0, generation = 0;
   let bytes, source, current, timer;
   let checking = false;
+  let mode = 'offline', live;
+  const demoId = hostHooks.getPreferredDemoCharacter?.() === 'ai-claude-work' ? 'ai-claude-work' : 'default';
+  const getTelemetry = () => live?.getTelemetry() ?? { mode, status: 'idle', generation: 0, ackedChunks: 0,
+    playedAudioMs: null, evidenceTier: 'unknown', heardText: '', activeTasks: [], lastUsage: null };
+  const invalidate = () => live?.invalidateCoGaze() ?? false;
+  const liveActions = {
+    getTelemetry,
+    startSimSession: () => startSession('sim'),
+    triggerSilentGesture: () => live?.triggerSilentGesture() ?? false,
+    triggerBargeIn: () => live?.triggerBargeIn() ?? false,
+    reviseTask: spec => live?.reviseTask(spec) ?? false,
+    setCoGazeTarget: index => live?.setCoGazeTarget(index) ?? false,
+    invalidateCoGaze() {
+      window.dispatchEvent(new Event('scroll'));
+      invalidate();
+    },
+    stopSession: () => live?.stop() ?? getTelemetry(),
+  };
   const panel = createLabPanel({
     getPetPreviewUrl,
+    demoId,
+    canSelect: !!hostHooks.selectCharacter,
+    canFocus: !!hostHooks.setFocusPoint && !!hostHooks.getViewRevision,
+    onMode: selectMode,
+    actions: {
+      ...liveActions,
+      selectDemo: () => hostHooks.selectCharacter?.(demoId),
+      startSession: () => startSession(mode),
+      approve: () => live?.approveTask(getTelemetry().activeTasks.find(t => t.status === 'proposed')?.taskId),
+      cancel: () => live?.cancelTask(getTelemetry().activeTasks[0]?.taskId),
+    },
     onFile: readFile,
     onPlay: play,
     onCut: () => stop('stopped'),
@@ -82,6 +112,32 @@ export function mountVoiceLab(engine, getPetPreviewUrl) {
     onCancel: () => task.cancel(),
     onClose: close,
   });
+
+  function selectMode(next) {
+    if (closed || mode === next || !['idle', 'closed', 'error'].includes(getTelemetry().status)) return;
+    if (current) stop('stopped');
+    mode = next;
+    live = undefined;
+    panel.updateLive(getTelemetry());
+  }
+
+  function startSession(next) {
+    if (closed || next === 'offline') return false;
+    selectMode(next);
+    if (next !== mode) return false;
+    if (live && !['closed', 'error'].includes(getTelemetry().status)) return live.start();
+    if (source) {
+      engine.detachDevPcmSource(source);
+      source = undefined;
+    }
+    const session = createLiveSession({ engine, hostHooks, mode,
+      onChange(snapshot) {
+        if (!closed && session === live) panel.updateLive(snapshot);
+      },
+    });
+    live = session;
+    return session.start();
+  }
   const task = createLocalRigTask({
     onEvent(event) {
       if (closed) return;
@@ -134,7 +190,7 @@ export function mountVoiceLab(engine, getPetPreviewUrl) {
   }
 
   async function play(rate) {
-    if (closed || current) return;
+    if (closed || current || mode !== 'offline') return;
     if (source?.ctx.state === 'closed') {
       engine.detachDevPcmSource(source);
       source = undefined;
@@ -203,12 +259,19 @@ export function mountVoiceLab(engine, getPetPreviewUrl) {
     if (closed) return;
     closed = true;
     window.removeEventListener('pagehide', close);
+    window.removeEventListener('scroll', invalidate);
+    window.removeEventListener('resize', invalidate);
+    if (window.__live2dVoiceLab === liveActions) delete window.__live2dVoiceLab;
+    void live?.stop();
     stop('stopped');
     bytes = undefined;
     if (source) engine.detachDevPcmSource(source);
     void task.close();
     panel.destroy();
   }
+  if (import.meta.env.DEV) window.__live2dVoiceLab = liveActions;
+  window.addEventListener('scroll', invalidate);
+  window.addEventListener('resize', invalidate);
   window.addEventListener('pagehide', close);
   return close;
 }
