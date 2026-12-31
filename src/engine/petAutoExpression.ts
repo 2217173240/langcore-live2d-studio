@@ -348,21 +348,25 @@ export function applyPetAutoExpressionOverlay(
 const BLINK_CHANNELS = ['ParamEyeLOpen', 'ParamEyeROpen'] as const;
 
 /**
- * Post-physics variant support: after the overlay has been written onto `shown` (a copy of
- * `final`), hand channels back to whatever else drives them this frame.
+ * Render a post-physics overlay for PiP, leaving the saved pose and other outputs untouched.
  *
  * - A channel whose pre-physics `working` value differs from the saved `manual` pose is being
  *   driven live (mic / TTS / singing lip-sync, gaze, tracking): keep the live `final` value.
  * - Eye-open channels keep the automatic blink that physics applied, by scaling the overlaid
  *   value with the same `final / working` ratio.
  */
-export function reconcilePetAutoExpressionWithLive(
+export function renderPetAutoExpressionOverlay(
   shown: ParamValues,
   final: ParamValues,
   working: ParamValues,
   manual: ParamValues,
-  overlay: PetAutoExpressionOverlay
-): void {
+  overlay: PetAutoExpressionOverlay,
+  target: Partial<ParamValues> | null,
+  dt: number
+): ParamValues {
+  // Idle frames still release channels detached by hand, without copying the pose.
+  if (target || overlay.count > 0) Object.assign(shown, final);
+  if (!applyPetAutoExpressionOverlay(shown, manual, overlay, target, dt)) return final;
   const shownMap = shown as unknown as Record<string, number>;
   const finalMap = final as unknown as Record<string, number>;
   const workingMap = working as unknown as Record<string, number>;
@@ -379,4 +383,5 @@ export function reconcilePetAutoExpressionWithLive(
     const ratio = w > 1e-3 ? Math.max(0, Math.min(1, finalMap[k] / w)) : 1;
     shownMap[k] *= ratio;
   }
+  return shown;
 }

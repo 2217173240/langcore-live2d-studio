@@ -8,7 +8,7 @@ import {
   createPetAutoExpressionOverlay,
   createPetAutoExpressionState,
   noteManualPetExpression,
-  reconcilePetAutoExpressionWithLive,
+  renderPetAutoExpressionOverlay,
   readPetAutoExpressionEnabled,
   resetPetAutoExpressionState,
   stepPetAutoExpression,
@@ -266,16 +266,28 @@ test('preset channels missing from the manual pose are ignored instead of produc
   assert.ok(Number.isFinite(working.ParamMouthForm));
   assert.equal(overlay.count, 1);
 });
-function overlayFrame(manual, working, final, target) {
-  const overlay = createPetAutoExpressionOverlay();
-  const shown = { ...final };
-  for (let t = 0; t < 1; t += 1 / 60) {
-    Object.assign(shown, final);
-    applyPetAutoExpressionOverlay(shown, manual, overlay, target, 1 / 60);
+
+function overlayFrame(manual, working, final, target, overlay = createPetAutoExpressionOverlay()) {
+  const scratch = {};
+  let result;
+  for (let i = 0; i < 60; i++) {
+    result = renderPetAutoExpressionOverlay(scratch, final, working, manual, overlay, target, 1 / 60);
   }
-  reconcilePetAutoExpressionWithLive(shown, final, working, manual, overlay);
-  return shown;
+  return result;
 }
+
+test('PiP hands a slider back to the next expression after a neutral interval', () => {
+  const manual = { ParamBrowLY: 0 };
+  const overlay = createPetAutoExpressionOverlay();
+  const frame = target => overlayFrame(manual, manual, manual, target, overlay);
+  const preset = { ParamBrowLY: 0.9 };
+  assert.ok(frame(preset).ParamBrowLY > 0.8);
+  manual.ParamBrowLY = 0.4;
+  assert.equal(frame(preset).ParamBrowLY, 0.4);
+  assert.equal(frame(null).ParamBrowLY, 0.4);
+  assert.ok(frame(preset).ParamBrowLY > 0.8);
+  assert.equal(manual.ParamBrowLY, 0.4);
+});
 
 test('post-physics overlay keeps live lip-sync instead of the preset mouth', () => {
   const manual = { ParamMouthOpenY: 0, ParamBrowLY: 0 };

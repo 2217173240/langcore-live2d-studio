@@ -110,8 +110,7 @@ import {
   resetPetAutoExpressionState,
   clearPetAutoExpressionOverlay,
   createPetAutoExpressionOverlay,
-  applyPetAutoExpressionOverlay,
-  reconcilePetAutoExpressionWithLive,
+  renderPetAutoExpressionOverlay,
   stepPetAutoExpression,
   writePetAutoExpressionEnabled,
   type PetAutoExpressionStepInput,
@@ -2765,23 +2764,15 @@ export function App() {
         return finalParams;
       }
       // PiP-only render overlay on a copy: manual pose, undo history, OBS and exports stay untouched.
-      if (!autoPreset && miniStageAutoOverlayRef.current.count === 0) return finalParams;
-      const shown = Object.assign(miniStageAutoShownRef.current, finalParams);
-      applyPetAutoExpressionOverlay(
-        shown,
-        manualParamsRef.current,
-        miniStageAutoOverlayRef.current,
-        autoPreset ? autoPreset.params : null,
-        dt
-      );
-      reconcilePetAutoExpressionWithLive(
-        shown,
+      return renderPetAutoExpressionOverlay(
+        miniStageAutoShownRef.current,
         finalParams,
         workingParams,
         manualParamsRef.current,
-        miniStageAutoOverlayRef.current
+        miniStageAutoOverlayRef.current,
+        autoPreset?.params ?? null,
+        dt
       );
-      return shown;
     },
   });
 
