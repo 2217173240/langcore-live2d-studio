@@ -1389,7 +1389,12 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
         return true;
       }
       if (mode === 'interrupt') {
-        interruptPlaybacks(target, targets, requestId, outputPath, payload.track === 'gesture' ? 'gesture' : 'all');
+        // Parallel renderers replace only this FIFO. Keep their other track's
+        // receipt live, while preserving the legacy single-queue contract.
+        const scope = payload.track === 'gesture' ? 'gesture'
+          : payload.track === 'performance' && targets.every(c => c.capabilities.supportsParallelGesture)
+            ? 'performance' : 'all';
+        interruptPlaybacks(target, targets, requestId, outputPath, scope);
         if (hasAudio && old?.kind === 'stream') voiceLease.revoke('interrupted');
       }
       const lease = hasAudio ? voiceLease.current() ?? voiceLease.acquire(owner.clientId, 'finite', {

@@ -2,7 +2,7 @@
 export function bodyTools(tools) {
   const safe = structuredClone(tools).filter(t => t.name !== 'avatar_toggle_props');
   for (const { inputSchema: { properties: p } } of safe) {
-    for (const field of ['speech','record','awaitExport','characterId','target','props','state']) delete p[field];
+    for (const field of ['speech','record','awaitExport','characterId','target','props','state','resetState']) delete p[field];
     if (p.scope) p.scope.enum = ['performance','gesture','all'];
   }
   const describe = (name, text) => { safe.find(t => t.name === name).description = text; };

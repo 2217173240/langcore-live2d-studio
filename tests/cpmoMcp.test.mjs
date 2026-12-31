@@ -84,7 +84,7 @@ test('body MCP restricts tools, origin, role and ownership even for direct RPC c
   assert.ok(tools.some(tool => tool.name === 'avatar_observe'));
   for (const { inputSchema } of tools) {
     assert.equal(inputSchema.additionalProperties, false);
-    for (const k of ['record', 'speech', 'characterId', 'props', 'state', 'target', 'awaitExport']) {
+    for (const k of ['record', 'speech', 'characterId', 'props', 'state', 'target', 'awaitExport', 'resetState']) {
       assert.equal(Object.hasOwn(inputSchema.properties, k), false);
     }
   }
@@ -103,7 +103,10 @@ test('body MCP restricts tools, origin, role and ownership even for direct RPC c
     { characterId: pack.id }, { target: 'all' }, { version: 2 }, { awaitExport: true }]) {
     await tool('perform', args, 'BODY_ONLY');
   }
+  for (const value of [null, 0, false, 'gesture', []]) await tool('interrupt', value, 'BODY_ONLY');
   await tool('interrupt', { scope: 'speech' }, 'BODY_ONLY');
+  await tool('interrupt', { scope: 'gesture', resetState: true }, 'BODY_ONLY');
+  await tool('perform', { track:'gesture', expression:'calm' }, 'BODY_ONLY');
   await tool('set_state', { state: 'speaking' }, 'BODY_ONLY');
   await tool('toggle_props', { props: {} }, 'BODY_ONLY');
   await peer.sync();
@@ -200,6 +203,8 @@ test('body commands preserve independent tracks and reject late receipts across 
   const pose = { track: 'gesture', durationSec: 5, idempotencyKey: 'gesture-one',
     keyframes: [{ t: 0, params: { ParamAngleX: 4 } }] };
   const gesture = await tool('perform', pose);
+  assert.equal(gesture.audioOwnerClientId, null);
+  assert(gesture.reportingClientId);
   const g = await peer.next('perform');
   assert.equal(g.deliveryRole.audibleOwner, false);
   assert.equal(g.allowRecord, false);
@@ -217,6 +222,7 @@ test('body commands preserve independent tracks and reject late receipts across 
   report(peer, g, 'done');
   await peer.sync();
   assert.equal((await receipt(gesture)).status, 'interrupted');
+  assert.equal((await receipt(gesture)).audio, 'none');
   assert.equal((await receipt(clip)).status, 'started');
   report(peer, c, 'done');
   await peer.sync();
@@ -247,3 +253,25 @@ async function untilDisconnected(tool) {
   }
   assert.fail('Renderer remained connected after close');
 }
+
+test('default motion and replacement expression keep independent receipt tracks', { timeout: 15000 }, async t => {
+  const { tool, connect } = await launch(t);
+  const peer = await connect();
+  const status = async op => (await tool('get_operation', { operationId: op.operationId })).recipients[0].status;
+  async function start(args, track) {
+    const op = await tool('perform', args);
+    const { payload, requestId, playbackId } = await peer.next('perform');
+    assert.equal(payload.track, track);
+    peer.send({ type:'event', event:'started', requestId, playbackId });
+    await peer.sync();
+    return op;
+  }
+  const motion = await start({ keyframes:[{ t:0, params:{ ParamAngleX:2 } }] }, 'gesture');
+  const expression = await start({ expression:'calm' }, 'performance');
+  const replacement = await start({ expression:'calm', mode:'interrupt' }, 'performance');
+  assert.equal(await status(expression), 'interrupted');
+  assert.equal(await status(motion), 'started');
+  await tool('interrupt', { scope:'gesture' });
+  assert.equal(await status(motion), 'interrupted');
+  assert.equal(await status(replacement), 'started');
+});

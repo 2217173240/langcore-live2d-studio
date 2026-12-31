@@ -273,13 +273,18 @@ async function executeTool(name, args) {
   const safeArgs = args && typeof args === 'object' ? args : {};
   if (body) {
     const tool = exposedTools.find(t => t.name === name);
-    if (!tool || Array.isArray(safeArgs) || Object.keys(safeArgs).some(k => !Object.hasOwn(tool.inputSchema.properties, k)) ||
-        safeArgs.scope === 'speech' || (safeArgs.version !== undefined && safeArgs.version !== 1)) {
+    if (!tool || (args !== undefined && args !== safeArgs) || Array.isArray(safeArgs) || Object.keys(safeArgs).some(k => !Object.hasOwn(tool.inputSchema.properties, k)) ||
+        safeArgs.scope === 'speech' || (safeArgs.track === 'gesture' && safeArgs.expression !== undefined) ||
+        (safeArgs.version !== undefined && safeArgs.version !== 1)) {
       return { ok: false, status: 422, data: { error: 'BODY_ONLY' } };
     }
     if (name === 'avatar_observe') return body.observe();
     if (name === 'avatar_focus') return body.focus(safeArgs);
-    if (name === 'avatar_perform' && safeArgs.expression && !safeArgs.track) safeArgs.track = 'performance';
+    // Resolve the default before admission. The ledger, stop fences and
+    // renderer must all use the same track even for keyframe-only calls.
+    if (name === 'avatar_perform' && safeArgs.track === undefined) {
+      safeArgs.track = safeArgs.expression === undefined ? 'gesture' : 'performance';
+    }
   }
   switch (name) {
     case 'avatar_get_capabilities':
