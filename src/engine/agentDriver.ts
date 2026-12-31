@@ -198,6 +198,8 @@ export interface AgentDriverHooks {
   onCharacter?: (characterId: string) => void;
   /** Studio can wait for an explicit switch or a previous state command's pending selection. */
   prepareCharacter?: (characterId: string | undefined, signal?: AbortSignal) => boolean | Promise<boolean>;
+  /** The host buffers persistent edits on an in-flight rig, separate from clip claims. */
+  bufferStateAppearance?: boolean;
   releaseClip?: (signal: AbortSignal) => void;
   onStateChange?: (state: AgentSemanticState) => void;
   onFocusTarget?: (focus: FocusPoint | null) => void;
@@ -1115,12 +1117,15 @@ export class AgentDriverEngine {
       this.pendingStateAppearance = null;
       this.stateCharacterLoad = null;
       // The adapter uses a signal for its installation waiter. State edits are persistent.
-      this.hooks.releaseClip?.(load.signal);
+      if (!this.hooks.bufferStateAppearance) this.hooks.releaseClip?.(load.signal);
       if (installed && patch) this.applyAppearance(patch, undefined, true);
     };
     let ready: boolean | Promise<boolean>;
     try {
-      ready = this.hooks.prepareCharacter(id, load.signal);
+      // AgentHostAdapter treats a signal as a transient clip claim. React hosts
+      // buffer edits immediately, so a state selection must not take that claim
+      // from a clip or be cancelled when the next clip starts.
+      ready = this.hooks.prepareCharacter(id, this.hooks.bufferStateAppearance ? undefined : load.signal);
     } catch (error) {
       finish(false);
       throw error;

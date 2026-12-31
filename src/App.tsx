@@ -4917,6 +4917,7 @@ export function App() {
         if (host.ready === 'loading') return host.onProps(propsPatch, clip);
         applyPartVisibilityPatch(propsPatch);
       },
+      bufferStateAppearance: true,
       prepareCharacter: (charId, signal) => {
         if (!charId) {
           if (loadErrorRef.current) return false;

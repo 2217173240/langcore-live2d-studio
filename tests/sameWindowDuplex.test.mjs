@@ -352,3 +352,35 @@ test('Co-Gaze revokes geometry, stale input and TTL immediately while motion set
   assert.deepEqual(draw(750, false), createDefaultParams());
   driver.dispose();
 });
+
+test('buffered host state and a simultaneous clip do not steal each other’s installation claim', async t => {
+  for (const stateFirst of [true, false]) {
+    const loads = [];
+    const host = new AgentHostAdapter({
+      requestCharacter: (id, revision, signal) => loads.push({ id, revision, signal }),
+      readCanvas: () => null,
+      readCapabilities: () => ({ role:'pet', characterId:'first', availableCharacters:[], expressions:[], props:[] }),
+    });
+    const driver = new AgentDriverEngine({
+      role:'pet', prepareCharacter:host.prepareCharacter, bufferStateAppearance:true,
+      releaseClip:signal => host.releaseClip(signal), onExpression:host.onExpression,
+      onProps:host.onProps, getCapabilities:host.getCapabilities,
+    });
+    t.after(() => driver.dispose());
+    const select = () => stateCommand(driver, { characterId:'next', props:{ glasses:false } });
+    if (stateFirst) select();
+    driver.handleRawServerMessage(JSON.stringify({ type:'perform', requestId:'clip', playbackId:'clip',
+      payload:{ track:'performance', ...(!stateFirst && { characterId:'next' }), durationSec:5, expression:'happy' } }));
+    if (stateFirst) driver.interrupt('performance');
+    else select();
+    assert.equal(loads.length, 1);
+    assert.equal(loads[0].signal.aborted, false);
+    assert.equal(host.ready, 'loading');
+    assert.equal(host.markInstalled(loads[0].revision), true);
+    await Promise.resolve();
+    assert.deepEqual(host.appearance.persistent, { props:{ glasses:false } });
+    assert.deepEqual(host.appearance.clip, stateFirst ? null : { expression:'happy' });
+    driver.interrupt('performance');
+    assert.deepEqual(host.appearance, { persistent:{ props:{ glasses:false } }, clip:null });
+  }
+});

@@ -1049,6 +1049,7 @@ export function PetApp() {
         const pack = findCharacterPack(characterIdRef.current);
         if (pack) applyAppearance(pack, { props });
       },
+      bufferStateAppearance: true,
       prepareCharacter: (charId, signal) => {
         const id = charId ?? pendingRig.current?.id ?? characterIdRef.current;
         if (!rendererRef.current || !isBuiltin(id) || (!charId && rigErrorRef.current)) return false;
