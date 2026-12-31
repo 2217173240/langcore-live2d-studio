@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { browserTest } from '../helpers/browser.mjs';
 
 browserTest('real Studio PCM preserves native 48k duration and mouth clock', async (t, { page, origin }) => {
+  if (process.env.LC_PCM_COMPACT === '1') await page.setViewportSize({ width: 320, height: 240 });
   await page.goto(origin + '/?mode=manual&char=langcore');
   await page.locator('canvas').first().waitFor();
   await page.mouse.click(4, 4);
@@ -10,10 +11,18 @@ browserTest('real Studio PCM preserves native 48k duration and mouth clock', asy
     const { createPcmPlayout } = await import('/scripts/experiments/pcm-playout.mjs');
     const { decodePcm16LeBytes } = await import('/scripts/experiments/provider-audio.mjs');
     const original = AgentDriverEngine.prototype.sample;
+    window.sampleCount = 0;
     AgentDriverEngine.prototype.sample = function (working, dt) {
       window.actual = this;
       const result = original.call(this, working, dt);
       window.mouth = working.ParamMouthOpenY;
+      window.sampleCount++;
+      // Observe both values on the actual render frame. A subsequent DevTools
+      // poll can land after this entire 200ms buffer has already drained.
+      if (window.fixture && !window.playingFrame && window.mouth > 0.05) {
+        const output = window.fixture.player.observe();
+        if (output.rms > 0.05) window.playingFrame = { ...output, mouth: window.mouth };
+      }
       return result;
     };
     window.openFixture = async () => {
@@ -30,13 +39,15 @@ browserTest('real Studio PCM preserves native 48k duration and mouth clock', asy
       window.fixture = { player, block };
     };
   });
-  await page.waitForFunction(() => window.actual);
+  await page.waitForFunction(() => window.actual && window.sampleCount >= 12);
   await page.evaluate(() => window.openFixture());
   const block = await page.evaluate(() => window.fixture.block);
   assert.ok(Math.abs(block.end - block.start - 0.2) < 1e-9);
   assert.equal(await page.evaluate(() => window.fixture.player.sampleRate), 48000);
-  await page.waitForFunction(() => window.fixture.player.observe().rms > 0.05 && window.mouth > 0.05);
-  const playing = await page.evaluate(() => ({ ...window.fixture.player.observe(), mouth: window.mouth }));
+  await page.waitForFunction(() => window.playingFrame);
+  const playing = await page.evaluate(() => window.playingFrame);
+  assert.ok(playing.rms > 0.05 && playing.mouth > 0.05);
+  assert.equal(playing.activeGeneration, 1);
   await page.waitForFunction(() => window.fixture.player.observe().terminal?.kind === 'drained' &&
     window.fixture.player.observe().rms < 0.001 && window.mouth < 0.001);
   const drained = await page.evaluate(() => ({ ...window.fixture.player.observe(), mouth: window.mouth }));

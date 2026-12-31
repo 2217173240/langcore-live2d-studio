@@ -7,6 +7,7 @@ import { browserTest } from '../helpers/browser.mjs';
 import { createDuplexSession } from '../../scripts/experiments/duplex-session.mjs';
 
 async function openRenderer(page, origin, role) {
+  if (process.env.LC_PCM_COMPACT === '1') await page.setViewportSize({ width: 320, height: 240 });
   await page.goto(origin + (role === 'pet' ? '/?mode=pet&character=langcore' : '/?mode=manual&char=langcore'));
   await page.locator('canvas').first().waitFor();
   await page.mouse.click(4, 4);
@@ -37,7 +38,9 @@ async function openRenderer(page, origin, role) {
       return window.pcm.append(g, seq, pcm);
     };
   });
-  await page.waitForFunction(() => window.actualDriver);
+  // Canvas attachment can precede the first expensive WebGL draws. Require
+  // real render progress before starting sub-second audio on this device.
+  await page.waitForFunction(() => window.actualDriver && window.mouthFrame.frames >= 12);
   await page.evaluate(() => window.attachPcm());
 }
 
@@ -148,7 +151,7 @@ browserTest('suspending the Studio audio device retires queued PCM before resume
   assert.equal((await silence(page, 2)).terminal.kind, 'drained');
 });
 
-browserTest('actual Studio PCM chunks play before done; local hard cut flushes old generation, task persists, Pet obtains next owner', async (_, { page, context, origin }) => {
+async function checkStreamHandoff({ page, context, origin, httpServer }, cold) {
   const temp = await mkdtemp(join(tmpdir(), 'pcm-readonly-'));
   const file = join(temp, 'result.txt');
   await writeFile(file, 'read-only');
@@ -177,23 +180,31 @@ browserTest('actual Studio PCM chunks play before done; local hard cut flushes o
     },
   });
   const notes = [];
+  const connectPet = Promise.withResolvers();
+  let firstUpgrade;
+  function notePet(request) {
+    if (request.url === '/ws/agent-driver?role=pet') firstUpgrade ??= performance.now();
+  }
   try {
     await openRenderer(page, origin, 'studio');
     await page.waitForFunction(() => window.pcm.observe().owner);
     assert.equal(await begin(page, 1), true);
-    const first = await append(page, 1, 0);
-    assert.ok(first);
     // Start before audio.done and before the entire response has arrived.
-    // Send the next chunk while first is scheduled, and only later more chunks.
-    const second = await append(page, 1, 1);
+    // Deliver the first pair in the renderer. A Playwright round trip during
+    // a GPU stall can itself take longer than a 160ms chunk.
+    const [first, second] = await page.evaluate(() => [window.chunk(1, 0), window.chunk(1, 1)]);
+    assert.ok(first && second);
     assert.equal(second.start, first.end);
-    await page.waitForFunction(() =>
-      window.pcm.observe().clock > 0 && window.pcm.observe().rms > 0.1 &&
-      window.mouthFrame.open > 0.2);
-    const started = await observe(page);
+    const onset = await page.waitForFunction(() => {
+      const actual = window.pcm.observe();
+      if (actual.clock > 0 && actual.rms > 0.1 && window.mouthFrame.open > 0.2) {
+        return { started: { ...actual, mouth: window.mouthFrame }, third: window.chunk(1, 2) };
+      }
+    });
+    const { started, third } = await onset.jsonValue();
+    await onset.dispose();
     assert.equal(started.sealed, false);
     assert.equal(started.nextSequence, 2);
-    const third = await append(page, 1, 2);
     assert.equal(third.start, second.end);
     assert.equal(await append(page, 1, 2), false); // duplicate
     assert.equal(await append(page, 1, 4), false); // out of order
@@ -235,21 +246,54 @@ browserTest('actual Studio PCM chunks play before done; local hard cut flushes o
     assert.ok(retired.rms < 0.001 && retired.queuedNodes === 0 && retired.mouth.open < 0.001);
     notes.push({ started, positive, inputDone, cutReceipt, stopped, retired });
 
-    // New generation on current Studio, then actual primary handoff to Pet.
+    // A new Vite document may take longer to load than the entire 1.5s
+    // bounded queue. Isolate the ownership race from that separate timing
+    // constraint. Only hold the initial handshake. Both endpoints, all frames,
+    // the arbitration and the audio clock remain real. The cold case keeps
+    // the original launch-after-playback order with no socket interception.
+    let pet;
+    if (!cold) {
+      pet = await context.newPage();
+      await pet.routeWebSocket(/\/ws\/agent-driver\?role=pet$/, async route => {
+        await connectPet.promise;
+        route.connectToServer();
+      });
+      await openRenderer(pet, origin, 'pet');
+      assert.equal((await observe(pet)).owner, false);
+      assert.equal((await observe(page)).owner, true);
+    }
     assert.equal(await begin(page, 2), true);
     const nextBlocks = await page.evaluate(() => Array.from({ length: 12 }, (_, q) => window.chunk(2, q)));
     assert.ok(nextBlocks.slice(0, 8).every(Boolean));
     assert.ok(nextBlocks.some(block => block === false), 'bounded queue must reject an oversized burst');
-    await page.waitForFunction(() => window.pcm.observe().rms > 0.1 && window.mouthFrame.open > 0.2);
-    assert.equal((await observe(page)).activeGeneration, 2);
-
-    const pet = await context.newPage();
-    // Connect real Pet and wait for it to obtain the existing role:primary.
-    await openRenderer(pet, origin, 'pet');
+    const playing = await page.waitForFunction(() => {
+      const output = window.pcm.observe();
+      if (output.rms > 0.1 && window.mouthFrame.open > 0.2) return { ...output, mouth: window.mouthFrame };
+    });
+    const before = await playing.jsonValue();
+    await playing.dispose();
+    assert.equal(before.activeGeneration, 2);
+    assert.ok(before.queuedNodes > 0 && before.owner);
+    const tail = nextBlocks.filter(Boolean).at(-1).end;
+    const requested = performance.now();
+    httpServer.on('upgrade', notePet);
+    if (cold) {
+      pet = await context.newPage();
+      await openRenderer(pet, origin, 'pet');
+    } else {
+      connectPet.resolve();
+    }
     await pet.waitForFunction(() => window.pcm.observe().owner);
     const former = await silence(page, 2);
+    assert.ok(firstUpgrade >= requested, 'expected a real Pet driver connection');
+    console.log('PCM handoff', JSON.stringify({ cold, before, tail, cut: former.terminal,
+      upgradeMs: Math.round(firstUpgrade - requested),
+      audioBudgetMs: Math.round(1000 * (tail - before.clock)),
+      remainingMs: Math.round(1000 * (tail - former.terminal.at)) }));
     assert.equal(former.owner, false);
+    assert.equal(former.terminal.kind, 'cut');
     assert.ok(former.terminal.discardedNodes > 0, JSON.stringify(former));
+    assert.ok(former.terminal.at < tail, 'cut must precede the scheduled tail even if onended is delayed');
     // No new endpoint claims stopped before old renderer actually reports silence.
     owner = pet;
     assert.equal(await begin(page, 3), false);
@@ -282,8 +326,16 @@ browserTest('actual Studio PCM chunks play before done; local hard cut flushes o
     notes.push({ former, current, doneInput, drained });
     console.log('PCM stream browser observations:', JSON.stringify(notes));
   } finally {
+    httpServer.off('upgrade', notePet);
+    connectPet.resolve();
     resultGate.resolve();
     await session.close();
     await rm(temp, { recursive: true, force: true });
   }
-}, { timeout: 90000 });
+}
+
+browserTest('actual Studio PCM chunks play before done; local hard cut flushes old generation, task persists, Pet obtains next owner',
+  (_, browser) => checkStreamHandoff(browser, true), { timeout: 90000 });
+
+browserTest('real Pet connection takes over audible short Studio PCM independently of page load time',
+  (_, browser) => checkStreamHandoff(browser, false), { timeout: 90000 });

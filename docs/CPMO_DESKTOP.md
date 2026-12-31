@@ -100,3 +100,34 @@ node scripts/qa/check-physics.mjs
 node --test --test-concurrency=1 tests/cpmo*.test.mjs tests/agentOperations.test.mjs tests/sameWindowDuplex.test.mjs
 node --test --test-concurrency=1 tests/browser/agentCharacterSwitch.test.mjs tests/browser/petAgentSwitch.test.mjs tests/browser/higMaterialCss.test.mjs tests/browser/stageTouch.test.mjs
 ```
+
+### Reproduce the standalone Studio to Pet PCM handoff
+
+This separate development experiment uses `AgentDriverEngine.attachDevPcmSource`. The CPM-o body disables that entry point and follows its existing PcmPlayer. Run these tests on an idle machine. Omit `LC_PCM_COMPACT` for the normal 1440×960 viewport. The option selects 320×240 for software WebGL. It leaves the real renderer, 24 kHz and 48 kHz signals, timeouts and Web Audio clock intact.
+
+```sh
+export CHROME_PATH=/usr/bin/chromium
+export LC_PCM_COMPACT=1
+node --test --test-concurrency=1 tests/experiments/nativeRateBrowser.test.mjs tests/experiments/pcmBrowser.test.mjs
+node --test --test-name-pattern='actual Studio PCM' tests/experiments/pcmBrowser.test.mjs
+node --test --test-name-pattern='real Pet connection' tests/experiments/pcmBrowser.test.mjs
+```
+
+The first command runs the full pair of files. The next two isolate different timing conditions. Both launch the real Pet, require simultaneous nonzero RMS and mouth movement before transfer, reject overflow, require a cut **before** the last scheduled sample and check the old device is silent before playing on the new one. Both test task continuity, cancellation and natural drain.
+
+* **Cold launch** starts a new browser page only after Studio is playing. It includes Vite module loading, browser traffic interception, React startup and the Pet WebSocket handshake in the time available to take over. There is no WebSocket interception in this case.
+* **Connection control** loads the same page first and holds only its initial driver connection until Studio is playing. Playwright then connects to the real server and forwards traffic unchanged. This measures transfer with the page load removed from the audio window.
+
+Read `PCM handoff` in the test output. The 1.5 s limit normally admits nine 160 ms blocks with a 35 ms lead. Generation 2 is open for more data. After its last scheduled sample it can still be active with zero queued nodes.
+
+| Field | Measurement |
+| --- | --- |
+| `audioBudgetMs` | Audio left when the test observed both RMS and mouth movement |
+| `upgradeMs` | Wall time from requesting the page or releasing its connection until the server's first Pet driver upgrade |
+| `remainingMs` | Scheduled tail minus the actual cut time on the same AudioContext. A negative value means the handoff was too late to exercise queued cancellation. A positive node count alone may also include delayed end callbacks. |
+
+To compare another revision, export it to a temporary directory with `git archive`. Copy the two PCM test files from the current checkout into that directory and use the same dependencies, Chromium executable and viewport. Run the two isolated cases sequentially. No model, desktop shell or hardware microphone is involved.
+
+In isolated Linux Chromium probes with the same short burst and a fresh Pet page, the first server upgrade came 1,953 ms after requesting the page on `33aab0c` and 1,793 ms on `af2a10e`. Cuts came 525 ms and 446 ms after the respective tails. Both Studio instances yielded and reached zero RMS and mouth opening. The delay existed before CPM-o integration. These timings depend on load. The tests now wait for actual renderer samples before the first audio, admit the first pair of buffers together and capture onset inside the page to avoid racing an automation round trip against a 160 ms block. No stream is extended. The two independent sockets still carry separate role notifications. The test waits for observable silence and makes no cross-socket atomicity claim.
+
+One five-case run on Chromium 156 with SwiftShader and `LC_PCM_COMPACT=1` passed four cases. The cold case observed 1,315 ms of audio remaining and reached the server after 1,466 ms. Studio cut an empty queue 145 ms after its tail. The connection control reached the server in 32 ms, dropped eight queued nodes with 1,257 ms remaining and completed the Pet stream. An isolated cold launch during diagnosis also succeeded with 204 ms remaining. Keep the cold assertion enabled. A fast connection alone cannot establish a cold-start latency guarantee.
