@@ -10,6 +10,8 @@ export type ObservationData =
       /** Normalized avatar-viewport coordinates in [0, 1], character-agnostic. */
       readonly uv: readonly [number, number];
       readonly dtMs: number;
+      /** Vertical third of the visible avatar, when an alpha mask is available. */
+      readonly region?: 'upper' | 'middle' | 'lower';
     }
   | {
       readonly kind: 'fact';

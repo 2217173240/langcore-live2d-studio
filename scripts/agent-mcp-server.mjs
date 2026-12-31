@@ -13,7 +13,11 @@ import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 
-const BASE_URL = (process.env.AGENT_DRIVER_URL || 'http://127.0.0.1:5179').replace(/\/+$/, '');
+// --body <loopback-origin> <port> is opt-in. Default MCP remains a standalone client.
+const body = process.argv[2] === '--body'
+  ? await (await import('../server/petBridge.ts')).startPetBridge(Number(process.argv[4]), process.argv[3])
+  : null;
+const BASE_URL = body?.url ?? (process.env.AGENT_DRIVER_URL || 'http://127.0.0.1:5179').replace(/\/+$/, '');
 const BRIDGE_TIMEOUT_MS = 15_000;
 const MAX_STDIN_LINE_BYTES = 10 * 1024 * 1024;
 const SERVER_INFO = {
@@ -171,6 +175,8 @@ const TOOLS = [
   },
 ];
 
+const exposedTools = body ? (await import('./cpmo/tools.mjs')).bodyTools(TOOLS) : TOOLS;
+
 function writeResponse(obj) {
   process.stdout.write(`${JSON.stringify(obj)}\n`);
 }
@@ -180,13 +186,16 @@ const producerId = randomUUID();
 let sequence = 0;
 const pending = new Set();
 
-async function fetchBridge(method, pathname, body, signal) {
+async function fetchBridge(method, pathname, payload, signal, client) {
   const timeout = AbortSignal.timeout(BRIDGE_TIMEOUT_MS);
   const init = {
     method,
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-    headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    headers: {
+      ...(payload !== undefined && { 'Content-Type': 'application/json' }),
+      ...(body && { authorization: 'Bearer ' + body.token, 'x-body-client': client ?? '' }),
+    },
+    body: payload !== undefined ? JSON.stringify(payload) : undefined,
   };
   const res = await fetch(`${BASE_URL}${pathname}`, init);
   const text = await res.text();
@@ -199,15 +208,17 @@ async function fetchBridge(method, pathname, body, signal) {
   return { ok: res.ok, status: res.status, data: parsed };
 }
 
-function callBridge(method, pathname, body) {
+function callBridge(method, pathname, payload) {
   if (method === 'GET' || method === 'HEAD') {
-    return fetchBridge(method, pathname, body);
+    return fetchBridge(method, pathname);
   }
   // Stamp at stdin admission, including commands still waiting in the FIFO.
-  const { version = 1 } = body;
-  const command = { ...body, version, producerId, seq: ++sequence };
+  const client = body?.client();
+  if (body && !client) return { ok: false, status: 503, data: { error: 'DISCONNECTED' } };
+  const { version = 1 } = payload;
+  const command = { ...payload, version, producerId, seq: ++sequence };
   if (pathname === '/api/agent/interrupt') {
-    const stop = fetchBridge(method, pathname, command);
+    const stop = fetchBridge(method, pathname, command, undefined, client);
     // Only an accepted, unqualified stop subsumes every pending mutation.
     // Scoped cancellation is decided against actual recipients at the bridge.
     if (!command.operationId && (command.target ?? 'all') === 'all' && (command.scope ?? 'all') === 'all') {
@@ -227,7 +238,7 @@ function callBridge(method, pathname, body) {
   const task = bridgeMutationChain.then(async () => {
     const { signal } = item.controller;
     try {
-      if (!signal.aborted) return await fetchBridge(method, pathname, command, signal);
+      if (!signal.aborted) return await fetchBridge(method, pathname, command, signal, client);
     } catch (error) {
       if (!signal.aborted) throw error;
     }
@@ -254,6 +265,16 @@ async function awaitRecording(operationId) {
 
 async function executeTool(name, args) {
   const safeArgs = args && typeof args === 'object' ? args : {};
+  if (body) {
+    const tool = exposedTools.find(t => t.name === name);
+    if (!tool || Array.isArray(safeArgs) || Object.keys(safeArgs).some(k => !Object.hasOwn(tool.inputSchema.properties, k)) ||
+        safeArgs.scope === 'speech' || (safeArgs.version !== undefined && safeArgs.version !== 1)) {
+      return { ok: false, status: 422, data: { error: 'BODY_ONLY' } };
+    }
+    if (name === 'avatar_observe') return body.observe();
+    if (name === 'avatar_focus') return body.focus(safeArgs);
+    if (name === 'avatar_perform' && safeArgs.expression && !safeArgs.track) safeArgs.track = 'performance';
+  }
   switch (name) {
     case 'avatar_get_capabilities':
       return callBridge('GET', '/api/agent/status');
@@ -331,7 +352,7 @@ async function handleRequest(msg) {
     writeResponse({
       jsonrpc: '2.0',
       id,
-      result: { ...modern, tools: TOOLS },
+      result: { ...modern, tools: exposedTools },
     });
     return;
   }
@@ -357,7 +378,7 @@ async function handleRequest(msg) {
           content: [
             {
               type: 'text',
-              text: JSON.stringify(payload, null, 2),
+              text: JSON.stringify(payload, null, body ? 0 : 2),
             },
           ],
           isError: !outcome.ok,
@@ -477,6 +498,7 @@ process.stdin.on('data', (chunk) => {
 });
 
 process.stdin.on('end', () => {
+  if (body) void body.close();
   // A pipe can close immediately after its final JSON object.
   if (lineBytes > 0 && !droppingOversizedLine) handleStdinChunk(Buffer.from('\n'));
 });

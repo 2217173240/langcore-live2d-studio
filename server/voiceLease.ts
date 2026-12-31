@@ -46,9 +46,15 @@ export function createVoiceLease(now: () => number = () => performance.now()) {
     owner = Object.freeze({ clientId, epoch: ++epoch, expiresAt: now() + duration, kind });
     cut = opts.onCut;
     const expected = epoch;
-    timer = setTimeout(() => {
-      if (owner?.epoch === expected) revoke('expired');
-    }, duration).unref();
+    // A timer is a wakeup, not the lease clock. It may fire early (fractional
+    // delay, suspended or injected clock). Never cut before the actual deadline.
+    function checkDeadline() {
+      if (owner?.epoch !== expected) return;
+      const remaining = owner.expiresAt - now();
+      if (remaining <= 0) revoke('expired');
+      else timer = setTimeout(checkDeadline, Math.ceil(remaining)).unref();
+    }
+    timer = setTimeout(checkDeadline, Math.ceil(duration)).unref();
     return owner;
   }
 

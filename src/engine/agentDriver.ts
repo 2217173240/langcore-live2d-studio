@@ -1,3 +1,4 @@
+import type { Observation } from '../types/duplexPrimitives.ts';
 import {
   buildVisemeTimeline,
   findSegmentAt,
@@ -175,7 +176,16 @@ export function installationAppearance({ persistent, clip }: AgentAppearance): A
   };
 }
 
+export type AgentFocusPoint = {
+  viewRevision: number; space: 'client-css'; x: number; y: number; ttlMs: number; eyesOnly?: boolean;
+};
+
 export interface AgentDriverHooks {
+  /** External duplex hosts own all audio, role selection and recording. */
+  bodyOnly?: boolean;
+  onConnected?: () => void;
+  onDisconnected?: () => void;
+  onAgentFocus?: (point: AgentFocusPoint | null) => boolean;
   role: AgentClientRole;
   /** Optional host timer for renderers whose animation frames can be suspended. */
   schedulePlaybackCheck?: (callback: () => void, delay: number) => () => void;
@@ -388,6 +398,7 @@ export class AgentDriverEngine {
           type: 'hello',
           capabilities: this.buildCapabilitiesPayload(),
         });
+        this.hooks.onConnected?.();
       });
 
       ws.addEventListener('message', (ev) => {
@@ -401,6 +412,7 @@ export class AgentDriverEngine {
           this.devPcmPrimary = false;
           // The bridge retires this connection's playback. Keep finished uploads independent.
           this.interrupt();
+          this.hooks.onDisconnected?.();
           this.scheduleReconnect(explicitWsUrl);
         }
       });
@@ -934,7 +946,14 @@ export class AgentDriverEngine {
     }, delay) as unknown as number;
   }
 
-  private sendMessage(msg: AgentDriverClientMessage): void {
+  /** Ephemeral observations are never queued across connections. */
+  public sendObservation(observation: Observation): void {
+    this.sendMessage({ type: 'observation', observation });
+  }
+
+  private sendMessage(msg: AgentDriverClientMessage |
+    { type: 'observation'; observation: Observation } |
+    { type: 'focus.receipt'; requestId: string; accepted: boolean }): void {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
     try {
       this.ws.send(JSON.stringify(msg));
@@ -970,13 +989,27 @@ export class AgentDriverEngine {
 
   private handleRawServerMessage(raw: unknown): void {
     if (typeof raw !== 'string') return;
-    let msg: AgentDriverServerMessage;
+    let msg: AgentDriverServerMessage |
+      { type: 'focus'; requestId: string; point: AgentFocusPoint | null; expiresAt: number };
     try {
-      msg = JSON.parse(raw) as AgentDriverServerMessage;
+      msg = JSON.parse(raw);
     } catch {
       return;
     }
     if (!msg || typeof msg !== 'object') return;
+
+    if (msg.type === 'focus' && this.hooks.onAgentFocus) {
+      const ttlMs = msg.expiresAt - Date.now();
+      const accepted = ttlMs > 0 && ttlMs <= 5000 &&
+        this.hooks.onAgentFocus(msg.point === null ? null : { ...msg.point, ttlMs });
+      this.sendMessage({ type: 'focus.receipt', requestId: msg.requestId, accepted });
+      return;
+    }
+
+    if (this.hooks.bodyOnly && (msg.type === 'perform' || msg.type === 'state')) {
+      if (!msg.payload || msg.payload.characterId !== undefined ||
+          (msg.type === 'perform' && (msg.payload.speech !== undefined || msg.payload.record !== undefined))) return;
+    }
 
     if (msg.type === 'welcome') {
       this.devPcmPrimary = msg.primary;

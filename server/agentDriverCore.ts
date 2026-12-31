@@ -50,6 +50,10 @@ export {
 
 export interface AgentDriverCoreOptions {
   projectRoot: string;
+  /** A detachable external body must never inherit a previous incarnation's pose. */
+  replayState?: boolean;
+  /** Bind mutations to the renderer present at admission, including during body reads. */
+  expectedClient?: (req: IncomingMessage) => string | undefined;
   voiceLease?: VoiceLease;
   /** Optional authenticated identity supplied by the embedding host. */
   principal?: (req: IncomingMessage) => string;
@@ -758,7 +762,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       primary: clientId === primaryClientId,
     });
 
-    const saved = stateByRole[role];
+    const saved = options.replayState === false ? undefined : stateByRole[role];
     if (saved?.paramsExpireAt !== undefined) {
       const remaining = saved.paramsExpireAt - performance.now();
       if (remaining > 0) saved.patch.ttlMs = Math.ceil(remaining);
@@ -1253,6 +1257,10 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
     const mode: AgentPerformMode = data.mode === 'interrupt' ? 'interrupt' : 'queue';
     const requestId = nextRequestId(action, data.requestId);
     const targets = resolveTargets(target).filter(c => action !== 'perform' || !c.capabilities.paused);
+    if (options.expectedClient && (targets.length !== 1 || targets[0].clientId !== options.expectedClient(req))) {
+      sendJson(res, 409, { ok: false, error: 'STALE_RENDERER' });
+      return true;
+    }
     const command = { ...data, target,
       ...(action === 'perform' && { mode, track: data.track ?? 'performance' }),
       ...(action === 'interrupt' && { scope: data.scope ?? 'all', resetState: Boolean(data.resetState) }),
