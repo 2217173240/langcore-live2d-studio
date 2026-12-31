@@ -41,14 +41,20 @@ try {
   assert.equal(ready.armed, false);
   assert(['kws_not_running','unavailable'].includes(ready.reason));
   let audioFrames = 0, bodyLinks = 0, contacts = 0, management = 0;
+  const interactionInput = new Set();
   const phases = new Set(), results = new Set(), receipts = new Set();
   let sawPermission = false;
   page.on('websocket', ws => {
     const path = new URL(ws.url()).pathname;
     if (path === '/ws') management++;
-    if (path === '/ws/interaction') ws.on('framereceived', ({payload}) => {
-      if (JSON.parse(String(payload)).type === 'audio.out') audioFrames++;
-    });
+    if (path === '/ws/interaction') {
+      ws.on('framereceived', ({payload}) => {
+        if (JSON.parse(String(payload)).type === 'audio.out') audioFrames++;
+      });
+      ws.on('framesent', ({payload}) => {
+        if (typeof payload === 'string') interactionInput.add(JSON.parse(payload).type);
+      });
+    }
     if (path !== '/ws/agent-driver') return;
     ws.on('framesent', ({payload}) => {
       const frame = JSON.parse(String(payload));
@@ -213,6 +219,9 @@ try {
   assert.equal(proof.connections,2);
   assert.equal(proof.peakClients,1);
   assert.equal(await page.evaluate(()=>window.inputs),2);
+  assert(interactionInput.has('control'));
+  assert(!interactionInput.has('text.input') && !interactionInput.has('card.event'),
+    'A body observation must not impersonate typed speech or a card action');
   assert(!proof.error && !errors.length, errors.join(' / '));
   const summary = {
     role:first.role, real:'CPM-o startServer + Brain, MCP, /pet, PcmPlayer and Banana',

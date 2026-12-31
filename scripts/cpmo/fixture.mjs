@@ -76,14 +76,19 @@ function modelEndpoint(proof, bodyGate, backgroundGate, speechGate) {
     // into the initial prompt. The next model request must contain all seven.
     if (results.length === 0) {
       assert.deepEqual(proof.tools, []);
+      assert(!JSON.stringify(messages).includes('pet-contact'), 'Contact leaked into initial Brain context');
       return call('find_tools', { query:'mcp_body_avatar_' });
     }
     assert.equal(proof.tools.length, 7);
     switch (results.length - 1) {
-      case 0: return call(observe);
+      case 0:
+        assert(!JSON.stringify(messages).includes('pet-contact'), 'Discovery must not retrieve observations');
+        return call(observe);
       case 1: {
         const snapshot = result();
         assert.equal(snapshot.connected, true);
+        assert(snapshot.observations.some(o => o.source === 'pet-contact' && o.silent));
+        assert(!users.includes('pet-contact'), 'Contact must arrive as tool output, never as user text');
         proof.observations = snapshot.observations;
         proof.floor = snapshot.floor;
         return call(capabilities);
