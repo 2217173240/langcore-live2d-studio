@@ -5834,7 +5834,7 @@ export function App() {
       if (mobileFeedback) return;
       if (shortcutsOpen && e.key === '?') {
         e.preventDefault();
-        setShortcutsOpen(false);
+        if (!e.repeat) setShortcutsOpen(false);
         return;
       }
       if (e.key === 'Escape' && (commandPaletteOpen || shortcutsOpen)) {
@@ -5881,6 +5881,11 @@ export function App() {
       }
       if (mod || e.altKey) return;
       if (e.key === ' ' && e.target instanceof Element && e.target.closest('button, [role="button"], a, summary, input')) return;
+      // One action per key press. A held Space must still suppress page scroll.
+      if (e.repeat) {
+        if (e.key === ' ') e.preventDefault();
+        return;
+      }
 
       const lower = e.key.toLowerCase();
       if (e.key === '?') {
@@ -5889,10 +5894,10 @@ export function App() {
       } else if (lower === 'm' && CHARACTER_PACKS.length > 1) {
         e.preventDefault();
         handleSelectCharacter(getNextCharacterId(targetCharacterId));
-      } else if (lower === 'r' && !e.repeat) {
+      } else if (lower === 'r') {
         e.preventDefault();
         handleResetParams();
-      } else if (lower === 'c' && !e.repeat) {
+      } else if (lower === 'c') {
         e.preventDefault();
         handleCalibrate();
       } else if (lower === 'w') {
@@ -5913,14 +5918,14 @@ export function App() {
         handleToggleChrome();
       } else if (lower === 'a' && outfitAccessoryIds.length > 0) {
         e.preventDefault();
-        if (!e.repeat) handleToggleOutfitAccessories();
+        handleToggleOutfitAccessories();
       } else if (e.key === '0') {
         e.preventDefault();
         handleResetView();
       } else if (e.key === ' ') {
         e.preventDefault();
-        if (!e.repeat) handleChangeMode(trackingModeRef.current === 'demo' ? 'cursor' : 'demo');
-      } else if (!e.repeat) {
+        handleChangeMode(trackingModeRef.current === 'demo' ? 'cursor' : 'demo');
+      } else {
         const idx = parseInt(e.key, 10);
         const presets = listExpressionPresets(activePackRef.current);
         if (idx >= 1 && idx <= Math.min(9, presets.length)) {
