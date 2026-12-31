@@ -6852,7 +6852,9 @@ export function App() {
               setActiveMotionKey(null);
             }}
             onTriggerDeclarativeExpression={(expr: DeclarativeExpressionPreset) => {
-              pushHistory(t.expressions);
+              if (activeExpressionRef.current !== expr.id || activeVowelRef.current !== null || !matchesPose(expr.params)) {
+                pushHistory(t.expressions);
+              }
               targetExprRef.current = { ...expr.params };
               setActiveExpressionId(expr.id);
               noteManualPetExpression(miniStageAutoExprStateRef.current);

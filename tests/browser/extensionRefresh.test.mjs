@@ -94,12 +94,15 @@ async function openRepository(t, page, origin) {
   // An inert document exercises only Studio's own SDK. No plugin script runs.
   const document = join(dir, 'clock.html');
   writeFileSync(document, '<p>Local clock</p>');
-  const write = (color, image) => {
+  const write = (color, image, expressions) => {
     if (color) writeCharacter(dir, color);
+    if (expressions) writeFileSync(join(dir, 'poses.json'), JSON.stringify({ schema: 1, expressions }));
     writeFileSync(manifest, JSON.stringify({
       schema: 1, name: 'Wardrobe', characters: color ? ['pack.json'] : [],
       accessories: image ? [{ file: `assets/${image}.png`, id: 'badge', name: image }] : [],
-      plugins: [{ id: 'clock', kind: 'sandbox', entry: 'clock.html', permissions: ['storage:scoped'] }],
+      plugins: expressions
+        ? [{ id: 'poses', kind: 'declarative', entry: 'poses.json' }]
+        : [{ id: 'clock', kind: 'sandbox', entry: 'clock.html', permissions: ['storage:scoped'] }],
     }));
   };
   const requests = [];
@@ -124,6 +127,25 @@ async function openRepository(t, page, origin) {
   };
   return { repo, hub, open, load, button, write, requests };
 }
+
+browserTest('reselecting a declarative expression preserves redo of the next pose', async (t, { page, origin }) => {
+  const { hub, load, write } = await openRepository(t, page, origin);
+  write(false, null, [
+    { id: 'left', label: 'Turn left', params: { ParamAngleX: -12 } },
+    { id: 'right', label: 'Turn right', params: { ParamAngleX: 12 } },
+  ]);
+  await load();
+  const left = hub.getByRole('button', { name: /Turn left/ });
+  const yaw = page.locator('[data-parameter="ParamAngleX"] input');
+  await left.click();
+  await hub.getByRole('button', { name: /Turn right/ }).click();
+  await page.keyboard.press('Control+z');
+  assert.equal(await yaw.inputValue(), '-12');
+  await left.click();
+  assert.ok(await page.getByRole('button', { name: 'Redo', exact: true }).isEnabled());
+  await page.keyboard.press('Control+Shift+z');
+  assert.equal(await yaw.inputValue(), '12');
+});
 
 browserTest('a linked package wears a new pin but respects removal while the link reloads', async (t, { page, origin }) => {
   const { repo, hub, open, button, write } = await openRepository(t, page, origin);
