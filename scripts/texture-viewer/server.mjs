@@ -99,6 +99,17 @@ function sendJson(res, status, obj) {
   res.end(body);
 }
 
+/**
+ * Reads and drops the rest of a rejected upload. Closing a connection with unread data resets it,
+ * and the client can lose the 413 response. An upload that never ends is cut off after `timeoutMs`.
+ */
+function drainUpload(req, timeoutMs) {
+  if (req.readableEnded || req.destroyed) return;
+  const timer = setTimeout(() => req.destroy(), timeoutMs);
+  req.once('close', () => clearTimeout(timer));
+  req.resume();
+}
+
 function readBody(req, maxBytes = MAX_PNG_BYTES) {
   const limitMb = Math.max(1, Math.round(maxBytes / (1024 * 1024)));
   const rawContentLength = req.headers?.['content-length'];
@@ -276,6 +287,7 @@ export function createTextureViewerServer({
   charsSrcDir = DEFAULT_CHARS_SRC_DIR,
   studioUrl = DEFAULT_STUDIO_URL,
   maxPngBytes = MAX_PNG_BYTES,
+  uploadDrainTimeoutMs = 10_000,
 } = {}) {
   function listCharacterPacks(requestedId) {
     const packs = [];
@@ -490,8 +502,14 @@ export function createTextureViewerServer({
       if (res.writableEnded || res.destroyed) return;
       const payload = { error: err instanceof Error ? err.message : String(err) };
       if (status !== 413) return sendJson(res, status, payload);
-      res.setHeader('Cache-Control', 'no-store');
-      rejectOversizedBody(req, res, payload);
+      if (res.shouldKeepAlive) {
+        sendJson(res, status, payload);
+      } else {
+        // With Connection: close, ending the response early can reset an active upload.
+        res.setHeader('Cache-Control', 'no-store');
+        rejectOversizedBody(req, res, payload);
+      }
+      drainUpload(req, uploadDrainTimeoutMs);
     }
   });
 

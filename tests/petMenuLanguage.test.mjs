@@ -55,6 +55,7 @@ function expectedLabels(m, visible = true) {
     m.webcam,
     m.calibrate,
     m.microphone,
+    m.autoExpression,
     m.switchCharacter,
     m.clickThrough,
     m.captureProtection,
@@ -97,4 +98,19 @@ test('the main process ignores malformed menu labels', async t => {
   }
   pet.sync({ menuLabels: { ...petMenu, unknown: 'extra', close: 'Quit' } });
   assert.deepEqual(pet.labels(), expectedLabels({ ...petMenu, close: 'Quit' }));
+});
+
+test('auto-expression menu checkbox reflects synced state and emits toggle-auto-expression on click', async t => {
+  const { api, tray } = await launchPet(t);
+  const { petMenu } = translationsFor('zh-CN');
+  const actions = [];
+  api.onMainAction(action => actions.push(action.type));
+  api.syncTrayState({ characters: CHARACTERS, menuLabels: petMenu });
+  const item = () => tray.menu.items.find(i => i.label === petMenu.autoExpression);
+  assert.equal(item().type, 'checkbox');
+  assert.equal(item().checked, true);
+  api.syncTrayState({ autoExpressionEnabled: false });
+  assert.equal(item().checked, false);
+  item().click();
+  assert.deepEqual(actions, ['toggle-auto-expression']);
 });

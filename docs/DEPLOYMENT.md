@@ -9,7 +9,7 @@
 
 ## Cloudflare 部署
 
-[工作流](../.github/workflows/deploy.yml)在推送到 `main` 时按 `paths-ignore` 过滤变更，也会在发布 Release 时运行。手动发布入口为 **Actions → Deploy Cloudflare Workers → Run workflow**。仓库需设置 `CLOUDFLARE_API_TOKEN` 和 `CLOUDFLARE_ACCOUNT_ID`。工作流会构建、优化纹理并调用 Wrangler Action。
+[工作流](../.github/workflows/deploy.yml)只允许从 `main` 分支部署，推送时按 `paths-ignore` 过滤变更。手动发布请在 **Actions → Deploy Cloudflare Workers → Run workflow** 选择 `main`。发布 Release 不会触发部署。工作流使用 `production` 环境的保护规则及 `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`，通过审批后构建、优化纹理并调用 Wrangler Action。
 
 从本机发布需另行安装 Wrangler CLI 并登录目标账户。请先核对[配置中的 Worker 名称与绑定](../config/wrangler.jsonc)。在仓库根目录运行 `pnpm run build` 生成最新的 `dist/`，确认目标后再运行 `pnpm run deploy`。该脚本直接调用 PATH 中的 `wrangler`，使用现有产物。
 

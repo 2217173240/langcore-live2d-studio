@@ -86,10 +86,10 @@ browserTest('the workshop loads covers as they become visible and defers gallery
   // The single-character source archive omits workshop art.
   const available = gallery.filter(piece => existsSync(new URL('../../docs/workshop/' + piece.cover, import.meta.url)));
   const requests = new Set();
-  const images = new Set();
+  const images = new Map();
   page.on('request', request => {
     requests.add(new URL(request.url()).pathname);
-    if (request.resourceType() === 'image') images.add(request.url());
+    if (request.resourceType() === 'image') images.set(request.url(), request);
   });
   await page.setViewportSize({ width: 1080, height: 768 });
   await page.goto(origin + '/?mode=manual&char=langcore');
@@ -100,15 +100,23 @@ browserTest('the workshop loads covers as they become visible and defers gallery
     return covers.map(cover => cover.src);
   });
   const compact = await visibleCovers();
-  const beforeResize = new Set(images);
+  const beforeResize = new Set(images.keys());
   await page.setViewportSize({ width: 1440, height: 768 });
   const wide = await visibleCovers();
   const revealed = wide.filter(src => !compact.includes(src));
   if (available.length) {
     assert.ok(compact.length && revealed.length);
+    const coverNames = new Set(available.map(piece => piece.cover));
+    for (const src of new Set([...compact, ...wide])) {
+      const name = new URL(src).pathname.split('/').at(-1);
+      assert.ok(coverNames.has(name), src);
+      const response = await images.get(src)?.response();
+      assert.ok(response?.ok(), src);
+      const bytes = (await response.body()).byteLength;
+      assert.ok(bytes > 0 && bytes <= 8 * 1024, `Workshop thumbnail ${name} uses ${bytes} bytes`);
+    }
     for (const src of revealed) {
       assert.equal(beforeResize.has(src), false, 'hidden workshop covers should wait for more space');
-      assert.ok(images.has(src));
     }
   }
   assert.equal(requests.has('/src/workshop/pieces.json'), false);

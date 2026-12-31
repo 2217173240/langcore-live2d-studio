@@ -402,7 +402,8 @@ export async function handleGitHubRef(
   try {
     const upstream = await fetchImpl(upstreamUrl, {
       method: 'GET',
-      redirect: 'error',
+      // Workers reject 'error'. With 'manual' a 3xx is not followed and maps to 502 below.
+      redirect: 'manual',
       headers: { 'user-agent': 'git/2.40.0' },
       signal: controller.signal,
     });

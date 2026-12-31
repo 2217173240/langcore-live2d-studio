@@ -193,11 +193,45 @@ test('a shared transfer budget stops a chunked download without discarding earli
   const result = await loadLocalAvatarPacks({ indexUrl, maxTotalBytes, reservedIds: new Set() });
   t.after(() => result.packs.forEach(pack => pack.localSource.revoke()));
   assert.deepEqual(result.packs.map(pack => pack.id), ['first'], JSON.stringify(result.failures));
-  assert.equal(result.failures[0].folder, 'next');
-  assert.match(result.failures[0].reason, /totalBytes/);
+  assert.deepEqual(result.failures.map(f => f.folder), ['next', 'last']);
+  for (const skipped of result.failures) assert.match(skipped.reason, /totalBytes/);
   assert.ok(!paths.some(path => path.endsWith('/next/rig.json') || path.includes('/last/')));
   const [portrait] = result.packs[0].avatar.candidates;
   assert.deepEqual(Buffer.from(await (await fetch(portrait)).arrayBuffer()), PNG);
+});
+
+test('only new portrait downloads count against the cap, including when a texture used a fallback path', async t => {
+  const base = `${ORIGIN}/app/avatars/many`;
+  const icons = Array.from({ length: 10 }, (_, i) => `icons/${i}.png`);
+  const host = await makeHost(t, {
+    [INDEX_URL]: json({ packs: ['many'] }),
+    ...packFiles('many', 'many'),
+    [`${base}/pack.json`]: json({
+      ...packJson('many'),
+      avatar: { candidates: ['../outside.png', 'parts/body.png', './characters/many/parts/body.png', './icons/0.png', ...icons] },
+    }),
+    ...Object.fromEntries(icons.map(path => [`${base}/${path}`, { status: 200, type: 'image/png', body: PNG }])),
+  });
+  let active = 0, peak = 0;
+  const result = await loadLocalAvatarPacks({
+    indexUrl: host.indexUrl,
+    reservedIds: new Set(),
+    async fetch(url, init) {
+      peak = Math.max(peak, ++active);
+      try {
+        return await globalThis.fetch(url, init);
+      } finally {
+        active--;
+      }
+    },
+  });
+  t.after(() => result.packs.forEach(pack => pack.localSource.revoke()));
+  assert.deepEqual(result.failures, []);
+  const [pack] = result.packs;
+  assert.ok(peak <= 6, `${peak} simultaneous downloads`);
+  assert.equal(new Set(host.requests).size, host.requests.length);
+  assert.deepEqual(host.requests.filter(url => url.includes('/icons/')).sort(), icons.slice(0, 8).map(path => `${base}/${path}`));
+  assert.deepEqual(pack.avatar.candidates, ['parts/body.png', ...icons.slice(0, 8)].map(path => pack.localSource.assetUrls.get(path)));
 });
 
 test('the optional portrait cannot displace a complete rig when the budget runs out', async t => {

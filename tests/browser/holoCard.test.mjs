@@ -87,6 +87,30 @@ browserTest('Studio keeps the last good import and exports its actual layers int
   await expectRedSubject(viewer);
 });
 
+browserTest('flat offline cards keep translucent art over clear glass and fill opaque backings', async (_, { page }) => {
+  const characterDataUrl = 'data:image/png;base64,' + layer('character.png', [255, 0, 0, 128]).buffer.toString('base64');
+  for (const transparentAcrylic of [true, false]) {
+    await page.goto('about:blank');
+    await page.setContent(buildStandaloneHoloCardHtml({
+      name: 'Crystal', displayMode: 'flat', transparentAcrylic, characterDataUrl,
+      aspect: 1.4, depth: 0, foilPower: 0, contourGlow: 0,
+    }));
+    const alpha = await page.waitForFunction(() => {
+      document.querySelector('#depth').dispatchEvent(new Event('input'));
+      return new Promise(resolve => requestAnimationFrame(() => {
+        const canvas = document.querySelector('canvas');
+        const gl = canvas.getContext('webgl2');
+        const pixel = new Uint8Array(4);
+        gl.readPixels(canvas.width / 2, canvas.height / 2, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+        resolve(pixel[3]);
+      }));
+    });
+    const opacity = await alpha.jsonValue();
+    if (transparentAcrylic) assert.ok(opacity > 128 && opacity < 255);
+    else assert.equal(opacity, 255);
+  }
+});
+
 browserTest('a clear slab stays transparent from either side and the viewer reports bad art', async (_, { page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const payload = {

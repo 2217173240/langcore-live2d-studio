@@ -169,6 +169,12 @@ browserTest('a floating mini stage yields its window to Holo Card and Studio can
   assert.equal(tools.lang, 'en');
   assert.equal(tools.layout, 'flex');
   assert.ok(tools.controls > 0);
+  const autoButton = () => page.evaluateHandle(() =>
+    window.documentPictureInPicture.window.document.querySelector('.mini-stage-tools [aria-label^="Auto Expressions"]'));
+  const auto = await autoButton();
+  assert.equal(await auto.evaluate(button => button.getAttribute('aria-pressed')), 'true');
+  await auto.evaluate(button => button.click());
+  await page.waitForFunction(button => button.getAttribute('aria-pressed') === 'false', auto);
   await closeFromStudio(page, page.getByRole('button', { name: /Toggle .*Holographic Card mode/ }));
   await page.locator('.holo-studio').waitFor();
   await page.getByRole('button', { name: 'Exit card mode', exact: true }).first().click();
@@ -176,6 +182,7 @@ browserTest('a floating mini stage yields its window to Holo Card and Studio can
   // Recall the next window as soon as controls mount, even if the rig is still loading.
   await open.click();
   await page.waitForFunction(() => window.documentPictureInPicture.window?.document.querySelector('.mini-stage-tools'));
+  assert.equal(await (await autoButton()).evaluate(button => button.getAttribute('aria-pressed')), 'false');
   await page.bringToFront();
   await closeFromStudio(page, page.getByRole('button', { name: 'Recall to Studio', exact: true }).first());
   await open.waitFor();

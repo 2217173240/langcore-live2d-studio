@@ -7,6 +7,7 @@
 
 <p>
   <a href="../README.md">简体中文</a> ·
+  <a href="./README.zh-TW.md">繁體中文</a> ·
   <a href="../README.en.md">English</a> ·
   <a href="./README.ja.md">日本語</a> ·
   <strong>한국어</strong>
@@ -47,7 +48,6 @@
 <p align="center">
 <a name="langcore-캐릭터-설정화"></a>
 <a href="./langcore-design.jpg"><img src="./previews/langcore-design.webp" width="40.11%" alt="LangCore 캐릭터 설정화"></a>
-<a href="https://mp.weixin.qq.com/s/B-A4C9KAOdot0ZRJD1IBAA"><img src="./wechat-feature.jpg" alt="어핵과기 공식 위챗 인터뷰" width="37.48%" /></a>
 <a href="https://qm.qq.com/q/y1q9qcWsQa"><img src="./previews/qq-group.webp" alt="QQ · 1137322972" width="19.40%" /></a>
 </p>
 
@@ -165,7 +165,7 @@ pnpm run build
 
 Cloudflare Workers Static Assets에 배포하기 전에 계정과 배포 대상을 확인하세요. 로컬에서 배포하려면 Wrangler CLI가 별도로 필요합니다.
 
-`main` 브랜치에 푸시하거나 릴리스를 게시할 때 GitHub Actions가 실행하는 배포 절차는 [배포 문서](./DEPLOYMENT.md)와 [워크플로 파일](../.github/workflows/deploy.yml)을 참고하세요. 저장소의 Secrets에 `CLOUDFLARE_API_TOKEN`(Workers Scripts Edit 권한)과 `CLOUDFLARE_ACCOUNT_ID`를 설정하세요. **Actions → Deploy Cloudflare Workers → Run workflow**에서 직접 실행할 수도 있습니다.
+직접 사이트를 운영한다면 `production` 환경에 `CLOUDFLARE_API_TOKEN`(Workers Scripts Edit 권한)과 `CLOUDFLARE_ACCOUNT_ID`를 설정하세요. 배포 대상 파일을 `main`에 푸시하거나 **Actions → Deploy Cloudflare Workers → Run workflow**에서 `main`을 선택하면 환경 보호 규칙에 따라 배포됩니다. 자세한 내용은 [배포 문서](./DEPLOYMENT.md)와 [워크플로 파일](../.github/workflows/deploy.yml)을 참고하세요.
 
 ## 캐릭터 제작
 
@@ -247,15 +247,15 @@ SAR 카드 디자인, 홀로그램 효과와 완성된 카드도 같은 방식�
   <a href="https://www.bilibili.com/video/BV193CpzLEaZ/"><img src="./workshop/bv193cpzleaz.jpg" alt="시온 Sion · 刀鸽" width="23.00%" /></a>
 </p>
 <p align="center">
-  <a href="https://www.bilibili.com/video/BV1z7CHzpEe9/"><img src="./workshop/bv1z7chzpee9.jpg" alt="별달 마녀 · 梦凛Estrella" width="34.85%" /></a>
-  <a href="https://www.bilibili.com/video/BV1HMCJzDEyG/"><img src="./workshop/bv1hmcjzdeyg.jpg" alt="다페이위 WebGL2 · 奶茶味的香草" width="34.85%" /></a>
-  <a href="https://x.com/rascal8023/status/2131203467033403740"><img src="./workshop/rascal8023.jpg" alt="세이라 360° · @rascal8023" width="24.29%" /></a>
+  <a href="https://www.bilibili.com/video/BV1z7CHzpEe9/"><img src="./workshop/bv1z7chzpee9.jpg" alt="별달 마녀 · 梦凛Estrella" width="28.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV1HMCJzDEyG/"><img src="./workshop/bv1hmcjzdeyg.jpg" alt="다페이위 WebGL2 · 奶茶味的香草" width="28.50%" /></a>
+  <a href="https://x.com/rascal8023/status/2131203467033403740"><img src="./workshop/rascal8023.jpg" alt="세이라 360° · @rascal8023" width="19.86%" /></a>
+  <a href="https://x.com/yukidaruma05329/status/2131211812389757137"><img src="./workshop/yukidaruma05329.jpg" alt="용뿔 수녀 · @yukidaruma05329" width="17.15%" /></a>
 </p>
 <p align="center">
-  <a href="https://x.com/yukidaruma05329/status/2131211812389757137"><img src="./workshop/yukidaruma05329.jpg" alt="용뿔 수녀 · @yukidaruma05329" width="20.89%" /></a>
-  <a href="https://www.bilibili.com/video/BV1JJCWzfEQj/"><img src="./workshop/bv1jjcwzfeqj.jpg" alt="손그림 보정 OC · 一只星立" width="31.24%" /></a>
-  <a href="https://github.com/cyxc1124/xiaocaomiao-live2d"><img src="./workshop/xiaocaomiao.png" alt="샤오차오먀오 · @cyxc1124" width="21.79%" /></a>
-  <a href="https://x.com/ChifungHui/status/2131584288466587936"><img src="./workshop/chifunghui.png" alt="Zankou · @ChifungHui" width="20.08%" /></a>
+  <a href="https://www.bilibili.com/video/BV1JJCWzfEQj/"><img src="./workshop/bv1jjcwzfeqj.jpg" alt="손그림 보정 OC · 一只星立" width="40.16%" /></a>
+  <a href="https://github.com/cyxc1124/xiaocaomiao-live2d"><img src="./workshop/xiaocaomiao.png" alt="샤오차오먀오 · @cyxc1124" width="28.02%" /></a>
+  <a href="https://x.com/ChifungHui/status/2131584288466587936"><img src="./workshop/chifunghui.png" alt="Zankou · @ChifungHui" width="25.82%" /></a>
 </p>
 <p align="center">
   <a href="https://www.bilibili.com/video/BV1FDyczPEhb/"><img src="./workshop/bv1fdyczpehb.jpg" alt="뱀파이어 세리아 · 87개 레이어 · YOUTH_TH" width="23.50%" /></a>
@@ -270,42 +270,43 @@ SAR 카드 디자인, 홀로그램 효과와 완성된 카드도 같은 방식�
   <a href="https://x.com/SUTIESSSS/status/2131750677089300694"><img src="./workshop/sutiessss-whale.jpg" alt="아기 고래 · 파츠 50개 · @SUTIESSSS" width="14.03%" /></a>
 </p>
 <p align="center">
-  <a href="https://www.bilibili.com/video/BV1RWyAz8ERs/"><img src="./workshop/saki-beach.jpg" alt="아야세 사키 · 한여름 해변 시연 · 小坠的小龙娘" width="44.28%" /></a>
-  <a href="https://github.com/Kana2581/kisaki-uniform-live2d"><img src="./workshop/kana2581-kisaki.jpg" alt="키사키 · 교복 (33개 레이어) · @Kana2581" width="25.46%" /></a>
-  <a href="https://github.com/zhangsan-feng/shuangxian-live2d"><img src="./workshop/shuangxian.jpg" alt="霜弦 · 은발의 여검사 (59개 레이어) · 流年 (@zhangsan-feng)" width="24.26%" /></a>
+  <a href="https://www.bilibili.com/video/BV1RWyAz8ERs/"><img src="./workshop/saki-beach.jpg" alt="아야세 사키 · 한여름 해변 시연 · 小坠的小龙娘" width="30.10%" /></a>
+  <a href="https://github.com/Kana2581/kisaki-uniform-live2d"><img src="./workshop/kana2581-kisaki.jpg" alt="키사키 · 교복 (33개 레이어) · @Kana2581" width="17.31%" /></a>
+  <a href="https://github.com/zhangsan-feng/shuangxian-live2d"><img src="./workshop/shuangxian.jpg" alt="霜弦 · 은발의 여검사 (59개 레이어) · 流年 (@zhangsan-feng)" width="16.49%" /></a>
+  <a href="https://www.bilibili.com/video/BV1mPCyz8EZ3/"><img src="./workshop/bv1mpcyz8ez3.jpg" alt="四时小路 · Live2D 테스트 · Solar1SS" width="30.10%" /></a>
 </p>
 <p align="center">
-  <a href="https://www.bilibili.com/video/BV1mPCyz8EZ3/"><img src="./workshop/bv1mpcyz8ez3.jpg" alt="四时小路 · Live2D 테스트 · Solar1SS" width="29.83%" /></a>
-  <a href="https://www.bilibili.com/video/BV1eaCyz3ECe/"><img src="./workshop/bv1eacyz3ece.jpg" alt="이둔 · 첫 등장 · 奶块余途" width="31.04%" /></a>
-  <a href="https://x.com/qingshiyan/status/2132141546275561938"><img src="./workshop/qingshiyan-x-embed.jpg" alt="仙知의 Live2D 모델 시연 · 仙知 (@qingshiyan)" width="16.40%" /></a>
-  <a href="https://x.com/Ruben_Victorey/status/2132115459122319647"><img src="./workshop/ruben-geek-x-embed.jpg" alt="ギーク · 71개 파츠와 수작업 보정 · ゆずඊ (@Ruben_Victorey)" width="16.73%" /></a>
+  <a href="https://www.bilibili.com/video/BV1eaCyz3ECe/"><img src="./workshop/bv1eacyz3ece.jpg" alt="이둔 · 첫 등장 · 奶块余途" width="32.28%" /></a>
+  <a href="https://x.com/qingshiyan/status/2132141546275561938"><img src="./workshop/qingshiyan-x-embed.jpg" alt="仙知의 Live2D 모델 시연 · 仙知 (@qingshiyan)" width="17.05%" /></a>
+  <a href="https://x.com/Ruben_Victorey/status/2132115459122319647"><img src="./workshop/ruben-geek-x-embed.jpg" alt="ギーク · 71개 파츠와 수작업 보정 · ゆずඊ (@Ruben_Victorey)" width="17.39%" /></a>
+  <a href="https://x.com/sis_feliscatus/status/2132070920554729762"><img src="./workshop/neneko-studio-x-embed.jpg" alt="家猫ねねこ · 모델 업데이트 · 家猫ねねこ (@sis_feliscatus)" width="27.28%" /></a>
 </p>
 <p align="center">
-  <a href="https://x.com/sis_feliscatus/status/2132070920554729762"><img src="./workshop/neneko-studio-x-embed.jpg" alt="家猫ねねこ · 모델 업데이트 · 家猫ねねこ (@sis_feliscatus)" width="31.95%" /></a>
-  <a href="https://x.com/parumezan6/status/2131893469820150244"><img src="./workshop/parumezan-iphone-x-embed.jpg" alt="43개 파츠 · iPhone 얼굴 추적 · パルメザン (@parumezan6)" width="27.89%" /></a>
-  <a href="https://github.com/chenxiang256/ayanami-live2d-pkg"><img src="./workshop/chenxiang256-ayanami.png" alt="아야나미 레이 · 트위드 재킷 (39개 레이어) · @chenxiang256" width="22.31%" /></a>
-  <a href="https://github.com/vivianhaydon/lily-live2d"><img src="./workshop/vivianhaydon-lily.png" alt="릴리 · 코기 바텐더 (38개 레이어) · @vivianhaydon" width="11.85%" /></a>
+  <a href="https://x.com/parumezan6/status/2131893469820150244"><img src="./workshop/parumezan-iphone-x-embed.jpg" alt="43개 파츠 · iPhone 얼굴 추적 · パルメザン (@parumezan6)" width="28.27%" /></a>
+  <a href="https://github.com/chenxiang256/ayanami-live2d-pkg"><img src="./workshop/chenxiang256-ayanami.png" alt="아야나미 레이 · 트위드 재킷 (39개 레이어) · @chenxiang256" width="22.62%" /></a>
+  <a href="https://github.com/vivianhaydon/lily-live2d"><img src="./workshop/vivianhaydon-lily.png" alt="릴리 · 코기 바텐더 (38개 레이어) · @vivianhaydon" width="12.01%" /></a>
+  <a href="https://github.com/2217173240/nso-duo-live2d"><img src="./workshop/2217173240-nso-duo.jpg" alt="초텐짱 &amp; 아메 · 이중 형태 (111 / 103개 레이어) · @2217173240" width="31.09%" /></a>
 </p>
 <p align="center">
-  <a href="https://github.com/2217173240/nso-duo-live2d"><img src="./workshop/2217173240-nso-duo.jpg" alt="초텐짱 &amp; 아메 · 이중 형태 (111 / 103개 레이어) · @2217173240" width="20.24%" /></a>
-  <a href="https://www.bilibili.com/video/BV1fWUFziEGz/"><img src="./workshop/bv1fwufziegz.jpg" alt="별빛 차의 첫 꿈 · 미소노 미카 · -聖園ミカOfficial-" width="21.59%" /></a>
-  <a href="https://www.bilibili.com/video/BV12oUPz8Eqv/"><img src="./workshop/bv12oupz8eqv.jpg" alt="징징 · SD 고래 메이드 (48개 레이어) · Hidcote" width="27.42%" /></a>
-  <a href="https://www.bilibili.com/video/BV1obUezcEGp/"><img src="./workshop/bv1obuezcegp.jpg" alt="쉬운 Live2D 모델 제작 · GPT 용 소녀 · AlwaysAhhhhh" width="24.75%" /></a>
+  <a href="https://www.bilibili.com/video/BV1fWUFziEGz/"><img src="./workshop/bv1fwufziegz.jpg" alt="별빛 차의 첫 꿈 · 미소노 미카 · -聖園ミカOfficial-" width="27.52%" /></a>
+  <a href="https://www.bilibili.com/video/BV12oUPz8Eqv/"><img src="./workshop/bv12oupz8eqv.jpg" alt="징징 · SD 고래 메이드 (48개 레이어) · Hidcote" width="34.94%" /></a>
+  <a href="https://www.bilibili.com/video/BV1obUezcEGp/"><img src="./workshop/bv1obuezcegp.jpg" alt="쉬운 Live2D 모델 제작 · GPT 용 소녀 · AlwaysAhhhhh" width="31.54%" /></a>
 </p>
 <p align="center">
-  <a href="https://www.bilibili.com/video/BV1QvUazEEE3/"><img src="./workshop/bv1qvuazeee3.jpg" alt="관련 참고 · Gemini 모델 쇼케이스 · 会飞的萌新6" width="31.33%" /></a>
-  <a href="https://www.bilibili.com/video/BV1CeUHzuER3/"><img src="./workshop/bv1ceuhzuer3.jpg" alt="Femme Soule · Live2D 모델 소개 · 蔡蔡泥豪菜" width="31.33%" /></a>
-  <a href="https://www.bilibili.com/video/BV1KCUEziEAi/"><img src="./workshop/bv1kcuezieai.jpg" alt="관련 시연 · “그런데 움직이지 않잖아!” · 麻雀旅馆营业中" width="31.33%" /></a>
+  <a href="https://www.bilibili.com/video/BV1QvUazEEE3/"><img src="./workshop/bv1qvuazeee3.jpg" alt="관련 참고 · Gemini 모델 쇼케이스 · 会飞的萌新6" width="24.10%" /></a>
+  <a href="https://www.bilibili.com/video/BV1CeUHzuER3/"><img src="./workshop/bv1ceuhzuer3.jpg" alt="Femme Soule · Live2D 모델 소개 · 蔡蔡泥豪菜" width="24.10%" /></a>
+  <a href="https://www.bilibili.com/video/BV1KCUEziEAi/"><img src="./workshop/bv1kcuezieai.jpg" alt="관련 시연 · “그런데 움직이지 않잖아!” · 麻雀旅馆营业中" width="24.10%" /></a>
+  <a href="https://github.com/DarkTama/mahiro-live2d-pkg"><img src="./workshop/darktama-mahiro.jpg" alt="마히로 · 35개 파츠 캐릭터 팩 · @DarkTama" width="21.69%" /></a>
 </p>
 <p align="center">
-  <a href="https://github.com/DarkTama/mahiro-live2d-pkg"><img src="./workshop/darktama-mahiro.jpg" alt="마히로 · 35개 파츠 캐릭터 팩 · @DarkTama" width="18.65%" /></a>
-  <a href="https://github.com/zhouyu-source/Hakimi-live2d"><img src="./workshop/zhouyu-hakimi.jpg" alt="하키미 · Gemini 의인화 · @zhouyu-source" width="18.65%" /></a>
-  <a href="https://github.com/Sonata1015/aigirls-live2d-usmodels"><img src="./workshop/sonata1015-us.jpg" alt="AI 소녀 · GPT, Claude, Gemini, Grok · @Sonata1015" width="25.20%" /></a>
-  <a href="https://github.com/Sonata1015/aigirls-live2d-cnmodels"><img src="./workshop/sonata1015-cn.jpg" alt="AI 소녀 · DeepSeek, GLM, Kimi, MiniMax, Qwen · @Sonata1015" width="31.50%" /></a>
+  <a href="https://github.com/zhouyu-source/Hakimi-live2d"><img src="./workshop/zhouyu-hakimi.jpg" alt="하키미 · Gemini 의인화 · @zhouyu-source" width="18.25%" /></a>
+  <a href="https://github.com/Sonata1015/aigirls-live2d-usmodels"><img src="./workshop/sonata1015-us.jpg" alt="AI 소녀 · GPT, Claude, Gemini, Grok · @Sonata1015" width="24.66%" /></a>
+  <a href="https://github.com/Sonata1015/aigirls-live2d-cnmodels"><img src="./workshop/sonata1015-cn.jpg" alt="AI 소녀 · DeepSeek, GLM, Kimi, MiniMax, Qwen · @Sonata1015" width="30.82%" /></a>
+  <a href="https://www.bilibili.com/video/BV1fb2WzaEyt/"><img src="./workshop/bv1fb2wzaeyt.jpg" alt="AI로 3일 만에 VTuber 아바타 제작 · 很甜很甜的砂糖" width="20.28%" /></a>
 </p>
 
 <details>
-<summary>작품과 제작자 (45)</summary>
+<summary>작품과 제작자 (46)</summary>
 
 <ol>
   <li><a href="https://x.com/YoloEster114/status/2130903344223048012">탕나이와</a> · @YoloEster114</li>
@@ -353,6 +354,7 @@ SAR 카드 디자인, 홀로그램 효과와 완성된 카드도 같은 방식�
   <li><a href="https://github.com/zhouyu-source/Hakimi-live2d">하키미 · Gemini 의인화</a> · @zhouyu-source</li>
   <li><a href="https://github.com/Sonata1015/aigirls-live2d-usmodels">AI 소녀 · GPT, Claude, Gemini, Grok</a> · @Sonata1015</li>
   <li><a href="https://github.com/Sonata1015/aigirls-live2d-cnmodels">AI 소녀 · DeepSeek, GLM, Kimi, MiniMax, Qwen</a> · @Sonata1015</li>
+  <li><a href="https://www.bilibili.com/video/BV1fb2WzaEyt/">AI로 3일 만에 VTuber 아바타 제작</a> · 很甜很甜的砂糖</li>
 </ol>
 </details>
 <!-- WORKSHOP_GRID_END -->

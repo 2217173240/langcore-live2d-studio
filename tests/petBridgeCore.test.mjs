@@ -387,17 +387,23 @@ test('capture protection commands reach the launcher, update Studio and reset on
   assert.equal(bridge.getStatus().captureProtected, true);
 
   // A supported OS can still lack the Electron capability at runtime.
-  petWs.emit('message', JSON.stringify({
-    type: 'pet:status',
-    status: { ...bridge.getStatus(), captureProtectionSupported: false },
-  }));
+  petWs.emit(
+    'message',
+    JSON.stringify({
+      type: 'pet:status',
+      status: { ...bridge.getStatus(), captureProtectionSupported: false },
+    })
+  );
   assert.equal(studioWs.sent.at(-1).status.captureProtectionSupported, false);
   assert.equal(studioWs.sent.at(-1).status.captureProtected, false);
   const rejected = createMockRes();
+  const doneRejected = rejected.waitDone();
   await bridge.handleHttpRequest(
     createMockReq('POST', '/api/pet/command', { action: 'toggle-capture-protection' }),
-    rejected, 'http://localhost:5173'
+    rejected,
+    'http://localhost:5173'
   );
+  await doneRejected;
   assert.equal(rejected.statusCode, 400);
   assert.equal(JSON.parse(rejected.body).error, 'CAPTURE_PROTECTION_UNSUPPORTED');
   assert.deepEqual(launcherCommands, ['toggle-capture-protection', 'toggle-capture-protection']);

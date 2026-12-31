@@ -16,12 +16,26 @@ test('browser speech keeps English and Korean words whole at an utterance bounda
   }
 });
 
+test('browser speech keeps trailing marks with their sentence without swallowing the next opener', () => {
+  for (const sentences of [
+    ['Wait!!!'],
+    ['Really?...', ' (No!)', ' Fine.'],
+    ['He said, "Stop!"', ' and left.'],
+    ['真的吗？！', '太好了！～', '“你好！”', '她说。'],
+    ['「本当？」', 'うん！！'],
+    ['好！', '「走吧。」'],
+    ['Hi!\n', '"Yes!"\n', '"No."'],
+  ]) {
+    assert.deepEqual(splitBrowserSpeech(sentences.join('')), sentences);
+  }
+});
+
 test('browser speech bounds unbroken text without dropping spaces or splitting a surrogate pair', () => {
   const url = 'https://example.com/' + 'a'.repeat(200);
   for (const text of [
     '今天 ' + '直播内容很多'.repeat(20), '今日は ' + 'とてもたのしい'.repeat(20),
     'Wow! ' + url, 'Wow!  ' + url, 'See  ' + url, '音'.repeat(109) + '🎙️开始',
-    'Wow! ' + 'x'.repeat(109) + '🎤', 'Hello!\nAgain',
+    'Wow! ' + 'x'.repeat(109) + '🎤', 'Hello!\nAgain', 'No' + '!'.repeat(200),
   ]) {
     const chunks = splitBrowserSpeech(text);
     assert.equal(chunks.join(''), text);

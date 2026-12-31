@@ -14,7 +14,7 @@ test('docs skip only when no delivered file or consumer relies on the change', (
     { docsOnly: true, needsPython: false });
   for (const path of [
     'docs/DEPLOYMENT.md', 'docs/SOURCE_ZIP.txt', 'docs/ASSETS_LICENSE.md', 'docs/README.ja.md',
-    'docs/README.ko.md', 'docs/workshop/a.jpg', 'README.md', 'src/App.tsx', 'tests/browser/stage.test.mjs',
+    'docs/README.ko.md', 'docs/README.zh-TW.md', 'docs/workshop/a.jpg', 'README.md', 'src/App.tsx', 'tests/browser/stage.test.mjs',
   ]) {
     assert.deepEqual(classify('AGENTS.md', path), { docsOnly: false, needsPython: false }, path);
   }
@@ -76,7 +76,10 @@ test('validation and publication have separate triggers and bundled files can re
     assert.ok(!branchMatches(deploy.on.push.branches, 'dev'));
     assert.ok(branchMatches(deploy.on.push.branches, 'main'));
     assert.equal(deploy.concurrency['cancel-in-progress'], false);
-    assert.ok(deploy.on.release.types.includes('published'));
+    assert.ok(!('release' in deploy.on));
+    assert.equal(deploy.jobs.deploy.environment, 'production');
+    assert.match(deploy.jobs.deploy.if, /github\.ref\s*==\s*'refs\/heads\/main'/);
+    assert.match(deploy.jobs.deploy.if, /github\.ref_type\s*==\s*'branch'/);
     assert.ok('workflow_dispatch' in deploy.on);
     for (const path of ['docs/SOURCE_ZIP.txt', 'docs/ASSETS_LICENSE.md', 'docs/workshop/a.jpg',
       'scripts/nb3-batch-split/README.en.md', 'tests/sourceArchive.test.mjs', 'scripts/qa/check-physics.mjs',

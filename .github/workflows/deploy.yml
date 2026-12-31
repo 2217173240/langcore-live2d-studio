@@ -20,8 +20,6 @@ on:
       - '.github/ISSUE_TEMPLATE/**'
       - '.github/workflows/pr-check.yml'
       - '.github/workflows/pr-requires-issue.yml'
-  release:
-    types: [published]
   workflow_dispatch:
     inputs:
       show_dafeiyu:
@@ -38,6 +36,8 @@ permissions:
 
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main' && github.ref_type == 'branch'
+    environment: production
     name: Build and deploy
     runs-on: ubuntu-latest
     timeout-minutes: 20
