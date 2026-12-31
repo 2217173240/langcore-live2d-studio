@@ -16,6 +16,9 @@ export function attach(host: PetStageHost) {
   });
   const live = new Set<string>();
   let version = 0;
+  let resultUntil = 0;
+  let activityUntil = 0;
+  let activity: 'progress' | 'tool_call' | 'tool_result' | 'control' | undefined;
   let previousFloor = '';
   let previousAction = '';
   let previousGeneration = -1;
@@ -42,7 +45,10 @@ export function attach(host: PetStageHost) {
     const phase = interrupt ? 'interrupted' : playing ? 'playing' : state.followed ? 'following'
       : state.error || state.session?.error ? 'error' : state.status === 'connecting' ? 'connecting'
       : !active ? 'idle' : state.muted ? 'muted' : state.units.at(-1)?.lane === 'think' ? 'thinking' : 'listening';
-    const action = { running: live.size, pendingPermission, result };
+    const now = performance.now();
+    if (now >= resultUntil) result = undefined;
+    if (now >= activityUntil || !live.size) activity = undefined;
+    const action = { running: live.size, pendingPermission, result, activity };
     stage.update({ active, muted: state.muted, playing, interrupt, ...action });
     const floor = {
       phase, generation, turn: sample?.turn, playedMs: sample?.playedMs ?? 0,
@@ -65,19 +71,30 @@ export function attach(host: PetStageHost) {
     const next = toDelegationStatus(status);
     if (isLiveDelegation(next)) {
       live.add(delegationId);
+      activity = status === 'waiting_tool' ? 'tool_call' : status === 'cancelling' ? 'control' : 'progress';
+      activityUntil = performance.now() + 1500;
       result = undefined;
     } else {
       live.delete(delegationId);
       result = next as typeof result;
+      resultUntil = performance.now() + 3000;
     }
     version++;
     sync();
   }
+  let pull = 0;
   async function reconcile() {
-    const revision = ++version;
+    const ticket = ++pull;
+    const revision = version;
     try {
       const rows = await fetchTasks();
-      if (signal.aborted || version !== revision) return;
+      if (signal.aborted || ticket !== pull) return;
+      if (version !== revision) {
+        // A push superseded this snapshot. Refresh to include jobs which
+        // started before this canvas existed and were absent from the push.
+        void reconcile();
+        return;
+      }
       live.clear();
       for (const row of rows) if (isLiveDelegation(toDelegationStatus(row.status))) live.add(row.id);
       sync();
@@ -86,7 +103,20 @@ export function attach(host: PetStageHost) {
   window.addEventListener('pet:task', task, { signal });
   window.addEventListener('pet:admin-open', reconcile, { signal });
   window.addEventListener('pet:playout-cut', () => sync(), { signal });
-  const offSession = sessions.subscribe(() => sync());
+  const offSession = sessions.subscribe((state, prev) => {
+    // Use only the latest edge, never expose task contents or tool arguments.
+    if (state.delegationMessages !== prev.delegationMessages) {
+      for (const id of live) {
+        const row = state.delegationMessages[id]?.at(-1);
+        if (!row || row.seq <= (prev.delegationMessages[id]?.at(-1)?.seq ?? 0)) continue;
+        if (row.kind === 'progress' || row.kind === 'control' || row.kind === 'tool_call' || row.kind === 'tool_result') {
+          activity = row.kind;
+          activityUntil = performance.now() + 1500;
+        }
+      }
+    }
+    sync();
+  });
   const offPrompts = usePrompts.subscribe(() => sync());
   const refresh = window.setInterval(() => sync(true), 1200);
   signal.addEventListener('abort', () => {

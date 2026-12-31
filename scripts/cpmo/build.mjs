@@ -83,7 +83,7 @@ export async function buildPet(host, driverPort = 46793, diagnostics = false) {
 import type { PetStageContract, PetStageHost } from './stage-contract';
 export function createStage(host: PetStageHost, bridge: {driverUrl:string; dispose():void}): PetStageContract & {
   update(snapshot: {active:boolean; muted:boolean; playing:boolean; running:number; pendingPermission:boolean;
-    result?:'done'|'failed'|'cancelled'; interrupt:boolean}): void;
+    result?:'done'|'failed'|'cancelled'; activity?:'progress'|'tool_call'|'tool_result'|'control'; interrupt:boolean}): void;
   sendObservation(observation: unknown): void;
   inspect(): unknown;
 };
@@ -121,8 +121,10 @@ export class PcmPlayer {
     this.clock.read(context.currentTime);
     this.clock.schedule(startAt, buffer.duration, turn);`);
   replace(audio,'this.playing.clear();',`this.playing.clear();
-    this.clock.clear(this.context?.currentTime ?? 0);
-    if (typeof window !== 'undefined') window.dispatchEvent(new Event('pet:playout-cut'));`);
+    if (hadPending) {
+      this.clock.clear(this.context?.currentTime ?? 0);
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event('pet:playout-cut'));
+    }`);
   replace(join(src,'store/interactionSession.ts'),'export function getPlaybackLevel(): number {',`export function getBodyPlayout() { return player?.playout(); }
 export function getPlaybackLevel(): number {`);
   for (const args of [['tsc','--noEmit'],['vite','build','--logLevel','error']]) {

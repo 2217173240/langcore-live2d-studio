@@ -21,6 +21,7 @@ export interface BodySnapshot {
   playing: boolean;
   running: number;
   pendingPermission?: boolean;
+  activity?: 'progress' | 'tool_call' | 'tool_result' | 'control';
   result?: 'done' | 'failed' | 'cancelled';
   interrupt?: boolean;
 }
@@ -120,6 +121,7 @@ export function createStage(host: { getPlaybackLevel(): number }, bridge: { driv
   }
   function focus(point: AgentFocusPoint | null) {
     if (!driver || lifetime.signal.aborted) return false;
+    if (performance.now() >= yieldingUntil && !contacts?.held()) frame.setPhysicalInputYield(false);
     if (point !== null && (document.hidden || frame.isYieldingToUser() || point.viewRevision !== viewRev ||
         point.space !== 'client-css' || !(point.ttlMs > 0 && point.ttlMs <= 5000) ||
         !Number.isFinite(point.x) || !Number.isFinite(point.y))) return false;
@@ -234,6 +236,8 @@ export function createStage(host: { getPlaybackLevel(): number }, bridge: { driv
     working.ParamAngleZ += pulse * 6;
     working.ParamBodyAngleZ += pulse * 3;
     if (body.pendingPermission) working.ParamBrowLY += .18;
+    else if (body.activity === 'control' || body.activity === 'tool_result') working.ParamBrowRY += .12;
+    else if (body.activity === 'tool_call') working.ParamAngleY -= 2;
     for (const key of ['ParamAngleX', 'ParamAngleY', 'ParamAngleZ', 'ParamBodyAngleX',
       'ParamBodyAngleY', 'ParamBodyAngleZ', 'ParamArmL', 'ParamArmR'] as const) working[key] *= amount;
     player.setPhysicsConfig({ autoBlink: !manualEyes });

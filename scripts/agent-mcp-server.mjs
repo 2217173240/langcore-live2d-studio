@@ -205,6 +205,12 @@ async function fetchBridge(method, pathname, payload, signal, client) {
   } catch {
     parsed = { raw: text };
   }
+  // The legacy audioOwnerClientId field is also used for silent receipt
+  // routing. In the body profile never advertise it as an audio lease.
+  if (body && pathname === '/api/agent/perform' && parsed?.audioOwnerClientId) {
+    parsed.reportingClientId = parsed.audioOwnerClientId;
+    parsed.audioOwnerClientId = null;
+  }
   return { ok: res.ok, status: res.status, data: parsed };
 }
 

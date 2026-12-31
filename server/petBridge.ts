@@ -40,7 +40,8 @@ function valid(o: Observation, now: number) {
     (v.turn === undefined || Number.isSafeInteger(v.turn)) && (v.cut === undefined || typeof v.cut === 'boolean') &&
     v.generation >= 0 && ['idle','following','listening','muted','playing','interrupted','connecting','thinking','error'].includes(v.phase) &&
     Number.isSafeInteger(v.generation) && bounded(v.rms, 0, 1) && bounded(v.playedMs, 0, 86400000);
-  return d.key === 'action' && only(v,['running','pendingPermission','result']) &&
+  return d.key === 'action' && only(v,['running','pendingPermission','result','activity']) &&
+    (v.activity === undefined || ['progress','tool_call','tool_result','control'].includes(v.activity)) &&
     (v.result === undefined || ['done','failed','cancelled'].includes(v.result)) && Number.isSafeInteger(v.running) && v.running >= 0 && typeof v.pendingPermission === 'boolean';
 }
 

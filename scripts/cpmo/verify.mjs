@@ -1,0 +1,222 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Real private /pet + admin-server + Brain + stdio. Only model peers,
+// permission decisions and microphone signal are synthetic.
+import assert from 'node:assert/strict';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { setTimeout as wait } from 'node:timers/promises';
+import { once } from 'node:events';
+import { WebSocket } from 'ws';
+import { chromium } from 'playwright-core';
+import { buildPet, mcpEntry } from './build.mjs';
+import { record } from './record.mjs';
+import { startFixture } from './fixture.mjs';
+
+assert(process.argv[2], 'Usage: node scripts/cpmo/verify.mjs /path/to/pinned-host');
+const host = resolve(process.argv[2]);
+const web = 46792, driver = 46793;
+const build = await buildPet(host, driver, true);
+const out = mkdtempSync(join(tmpdir(), 'private-yuhe-'));
+console.log('Private evaluation:',out);
+let browser, page, fixture;
+try {
+  fixture = await startFixture(host, mcpEntry(web, driver), web, build.webDist);
+  const { proof } = fixture;
+  const origin = 'http://127.0.0.1:' + fixture.port;
+  browser = await chromium.launch({
+    executablePath: process.env.CHROME_PATH || '/usr/bin/chromium', headless:true,
+    args:['--use-angle=swiftshader','--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required',
+      '--use-fake-device-for-media-stream','--mute-audio'],
+  });
+  page = await browser.newPage({ viewport:{width:430,height:720} });
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('console', m => { if (m.type() === 'error') console.warn(m.text().slice(0,160)); });
+  // Probe idle KWS availability without requesting or feeding a second mic.
+  const wake = new WebSocket('ws://127.0.0.1:' + web + '/ws/perception',{ origin });
+  const ready = JSON.parse((await once(wake,'message',{signal:AbortSignal.timeout(5000)}))[0]);
+  wake.close();
+  assert.equal(ready.type, 'perception.ready');
+  assert.equal(ready.armed, false);
+  assert(['kws_not_running','unavailable'].includes(ready.reason));
+  let audioFrames = 0, bodyLinks = 0, contacts = 0, management = 0;
+  const phases = new Set(), results = new Set();
+  let sawPermission = false;
+  page.on('websocket', ws => {
+    const path = new URL(ws.url()).pathname;
+    if (path === '/ws') management++;
+    if (path === '/ws/interaction') ws.on('framereceived', ({payload}) => {
+      if (JSON.parse(String(payload)).type === 'audio.out') audioFrames++;
+    });
+    if (path !== '/ws/agent-driver') return;
+    ws.on('framesent', ({payload}) => {
+      const frame = JSON.parse(String(payload));
+      if (frame.type === 'hello') bodyLinks++;
+      const data = frame.observation?.data;
+      if (data?.kind === 'contact') contacts++;
+      if (data?.key === 'floor') phases.add(data.value.phase);
+      if (data?.key === 'action') {
+        if (data.value.pendingPermission) sawPermission = true;
+        if (data.value.result) results.add(data.value.result);
+      }
+    });
+  });
+  await page.addInitScript(() => {
+    window.inputs = 0;
+    Object.defineProperty(navigator.mediaDevices,'getUserMedia',{configurable:true, value:async () => {
+      window.inputs++;
+      const context = new AudioContext();
+      const destination = context.createMediaStreamDestination();
+      destination.stream.getAudioTracks()[0].addEventListener('ended', () => context.close());
+      return destination.stream;
+    }});
+  });
+  await page.route('**/*',route => route.request().url().startsWith(origin + '/') ? route.continue() : route.abort());
+  const command = name => page.evaluate(c => window.__cpmPet.onCommand(c), name);
+  async function api(path, values) {
+    const res = await page.request.fetch(origin+'/api/v1'+path,{method:values?'POST':'GET',data:values});
+    const response = await res.json();
+    assert(res.ok() && response.code === 0, path+' '+res.status());
+    return response.data;
+  }
+  async function until(label, check, timeout = 45000) {
+    const end = Date.now()+timeout;
+    while (Date.now() < end) {
+      if (proof.error) throw Error(proof.error);
+      const value = await check();
+      if (value) return value;
+      await wait(60);
+    }
+    throw Error('Timeout: '+label);
+  }
+  const state = () => page.evaluate(() => window.inspectBody?.());
+  const see = (label, fn) => until(label, async () => {
+    const s = await state();
+    return s && fn(s) && s;
+  });
+  const status = async id => (await api('/tasks/'+id)).status;
+  const terminal = (id, expected) => until(expected, async () => (await status(id)) === expected);
+  await page.goto(origin+'/pet');
+  await page.locator('.pet-root[data-renderer="orb"]').waitFor();
+  await command('role:langcore');
+  const first = await see('Banana loaded', s => s.ready && s.role === 'langcore');
+  await until('MCP ready', () => bodyLinks);
+  const rect = await page.locator('.pet-canvas-wrap canvas').first().boundingBox();
+  const x = rect.x + rect.width*.5, y = rect.y + rect.height*.5;
+  console.log('Loaded', first.extent, rect);
+  await page.screenshot({path:join(out,'idle.png')});
+  const stopRecording = process.argv.includes('--record') ? await record(page,out) : null;
+  await page.mouse.move(x,y);
+  await page.mouse.down();
+  await page.mouse.move(x+50,y-35,{steps:3});
+  await page.mouse.up();
+  await wait(500);
+  assert.equal(contacts,0);
+  assert.equal(proof.connections,0);
+  const background = await fixture.submit('background');
+  await until('background started', () => proof.backgroundStarted);
+  await see('real /ws task', s => s.body.running === 1);
+  await page.mouse.click(x,y,{delay:80});
+  await until('tap', () => contacts === 1);
+  await wait(100);
+  const body = await fixture.submit('body');
+  await see('PCM before Brain action', s => s.playout?.playing && s.rms>.02 && s.mouth>.01 && s.body.running>=2);
+  await page.mouse.move(x+95,y-65);
+  await see('pointer yielded', s => !s.yielding);
+  fixture.allowGesture();
+  await until('Brain invoked gesture', () => proof.gesture);
+  console.log('Agent received', proof.observations.map(o=>o.data.key||o.data.kind));
+  assert((await api('/delegations/'+body+'/send',{message:'correction'})).sent);
+  fixture.finishBody();
+  const concurrent = await see('both channels', s => s.driver.gestureActive && s.driver.performanceActive && s.focused);
+  assert.equal(concurrent.driver.ownsOutput,false);
+  assert(concurrent.body.playing && concurrent.playout.playedMs>0 && concurrent.body.running>=2);
+  assert.equal(proof.gesture.recipients[0].audio,'none');
+  const playing = await see('actual playout', s => s.playout?.playing && s.rms>.02 && s.mouth>.01 && s.body.running>=2);
+  console.log('Playback',playing.rms,playing.mouth,playing.playout,playing.body);
+
+  await page.mouse.move(x-95,y-70);
+  await see('physical gaze', s => !s.focused && s.viewRev > concurrent.viewRev);
+  await see('still speaking',s => s.body.playing && s.status==='speaking' && s.rms>.01);
+  await command('interrupt');
+  await until('control:interrupt', () => proof.audioAtInterrupt !== null);
+  const cut = await see('cut', s => s.playout?.cut && !s.body.playing && !s.mouth && s.rms<.01);
+  const delivered = audioFrames;
+  await until('operation receipts', () => proof.operation);
+  await terminal(body,'done');
+  assert(proof.corrected && proof.focus.accepted);
+  assert(proof.permissions.length>=8);
+  assert.deepEqual(proof.operation.recipients.map(r=>r.status),['done']);
+  assert.deepEqual(proof.expressionOperation.recipients.map(r=>r.status),['done']);
+  assert(proof.observations.some(o=>o.data.kind==='contact' && o.silent && o.data.region));
+  assert(proof.coGaze && proof.coGaze.silent);
+  await until('late O5 audio', () => fixture.audioCount() > proof.audioAtInterrupt);
+  await wait(450);
+  assert.equal(audioFrames,delivered);
+  assert.equal((await state()).mouth,0);
+  assert.equal(await status(background),'running');
+  console.log('Cut',cut.playout,cut.body);
+  const cancel = await fixture.submit('cancel');
+  await until('task executing',()=>proof.cancelStarted);
+  assert((await api('/delegations/'+cancel+'/stop',{})).stopped);
+  await terminal(cancel,'cancelled');
+  await until('in-flight request aborted',()=>proof.aborted);
+  assert.equal(await status(background),'running');
+  const failure = await fixture.submit('failure');
+  await terminal(failure,'failed');
+  await until('failed body receipt',()=>results.has('failed'));
+  // Lose the terminal /ws event. The host reconnect must reconcile from /tasks
+  // without replacing the still-active interaction or replaying its audio.
+  fixture.dropManagement();
+  fixture.finishBackground();
+  await terminal(background,'done');
+  await until('admin reconnect', () => management >= 2);
+  await see('no live jobs', s => !s.body.running && s.active);
+  assert(phases.has('interrupted') && phases.has('playing'));
+  assert(sawPermission && results.has('done') && results.has('cancelled'));
+  assert.equal(proof.peakClients,1);
+  assert.equal(proof.connections,1);
+  assert.equal(await page.evaluate(()=>window.inputs),1);
+  await command('toggle-conversation');
+  await see('session teardown',s=>s.connected==='idle');
+  if (stopRecording) { await wait(600); await stopRecording(); }
+  await command('role:nova');
+  await page.waitForFunction(()=> !window.inspectBody);
+  await command('role:langcore');
+  await see('role reinstalled',s=>s.ready && s.role==='langcore' && s.viewRev>first.viewRev && !s.mouth);
+  await until('new driver',()=>bodyLinks===2);
+  await command('toggle-conversation');
+  const replay = await see('new session speaking', s => s.playout?.playing && s.rms>.01 && s.mouth>.01);
+  assert(replay.playout.generation>cut.playout.generation);
+  await see('natural drain',s=>s.active && !s.body.playing && !s.playout?.cut && !s.mouth);
+  await command('toggle-conversation');
+  await see('final idle',s=>s.connected==='idle' && !s.active);
+  assert.equal(proof.connections,2);
+  assert.equal(proof.peakClients,1);
+  assert.equal(await page.evaluate(()=>window.inputs),2);
+  assert(!proof.error && !errors.length, errors.join(' / '));
+  const summary = {
+    role:first.role, real:'CPM-o startServer + Brain, MCP, /pet, PcmPlayer and Banana',
+    synthetic:'model endpoints, microphone input, one-time permissions',
+    management, wake:ready.reason, sessions:proof.connections, peak:proof.peakClients, links:bodyLinks, permissions:proof.permissions.length,
+    observed:[...new Set([...proof.observations,proof.coGaze].map(o=>o.data.key||o.data.kind))], phases:[...phases],
+    expression:proof.expressionId, gesture:'done', corrected:proof.corrected,
+    aborted:proof.aborted, unrelated:'done', results:[...results],
+    playing:{rms:playing.rms,mouth:playing.mouth,clock:playing.playout}, cut:{rms:cut.rms,mouth:cut.mouth,clock:cut.playout},
+    staleDropped:true, errors,
+  };
+  console.log('PASS',JSON.stringify(summary));
+  writeFileSync(join(out,'results.json'),JSON.stringify(summary,null,2));
+} catch (e) {
+  if (page) {
+    console.error(await page.evaluate(()=>window.inspectBody?.()).catch(()=>null));
+    await page.screenshot({path:join(out,'failure.png')}).catch(()=>{});
+  }
+  console.error(fixture?.proof);
+  throw e;
+} finally {
+  await browser?.close();
+  await fixture?.close();
+  if (build.dir) rmSync(build.dir,{recursive:true,force:true});
+}
