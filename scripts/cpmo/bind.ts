@@ -97,12 +97,19 @@ export function attach(host: PetStageHost) {
     sync();
   }
   let pull = 0;
+  // A healthy management socket won't replay a terminal event missed offline.
+  // Retry failed snapshots on the existing refresh tick, never in parallel.
+  const refreshMs = 1200;
+  let retryAt = Infinity;
+  let retryDelay = refreshMs;
   async function reconcile() {
     const ticket = ++pull;
     const revision = version;
+    retryAt = Infinity;
     try {
       const rows = await fetchTasks();
       if (signal.aborted || ticket !== pull) return;
+      retryDelay = refreshMs;
       if (version !== revision) {
         // A push superseded this snapshot. Refresh to include jobs which
         // started before this canvas existed and were absent from the push.
@@ -123,7 +130,11 @@ export function attach(host: PetStageHost) {
         } else if (!settled.has(row.id)) live.add(row.id);
       }
       sync();
-    } catch { /* Keep the last known state until the host reconnects. */ }
+    } catch {
+      if (signal.aborted || ticket !== pull) return;
+      retryAt = performance.now() + retryDelay;
+      retryDelay = Math.min(30000, retryDelay * 2);
+    }
   }
   window.addEventListener('pet:task', task, { signal });
   window.addEventListener('pet:admin-open', reconcile, { signal });
@@ -143,7 +154,10 @@ export function attach(host: PetStageHost) {
     sync();
   });
   const offPrompts = usePrompts.subscribe(() => sync());
-  const refresh = window.setInterval(() => sync(true), 1200);
+  const refresh = window.setInterval(() => {
+    if (performance.now() >= retryAt) void reconcile();
+    sync(true);
+  }, refreshMs);
   signal.addEventListener('abort', () => {
     offSession();
     offPrompts();

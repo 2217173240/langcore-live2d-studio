@@ -41,6 +41,7 @@ try {
   assert.equal(ready.armed, false);
   assert(['kws_not_running','unavailable'].includes(ready.reason));
   let audioFrames = 0, bodyLinks = 0, contacts = 0, management = 0;
+  let interruptAck;
   const interactionInput = new Set();
   const phases = new Set(), results = new Set(), receipts = new Set();
   let sawPermission = false;
@@ -49,7 +50,13 @@ try {
     if (path === '/ws') management++;
     if (path === '/ws/interaction') {
       ws.on('framereceived', ({payload}) => {
-        if (JSON.parse(String(payload)).type === 'audio.out') audioFrames++;
+        const frame = JSON.parse(String(payload));
+        if (frame.type === 'audio.out') audioFrames++;
+        // A frame sent before the local cut may still be in flight. Count
+        // server output at its ordered boundary on this same socket.
+        if (frame.type === 'session.state' && frame.interrupted === true) {
+          interruptAck ??= { turn: frame.interruptedTurn, delivered: audioFrames };
+        }
       });
       ws.on('framesent', ({payload}) => {
         if (typeof payload === 'string') interactionInput.add(JSON.parse(payload).type);
@@ -156,7 +163,10 @@ try {
   const cut = await see('cut', s => s.playout?.cut && !s.body.playing && !s.mouth && !s.params.ParamMouthOpenY && s.rms<.01);
   assert(cut.driver.gestureActive, 'Speech cut must leave the gesture alone');
   fixture.finishBody();
-  const delivered = audioFrames;
+  const { turn, delivered } = await until('server interrupt acknowledgement', () => interruptAck);
+  assert(Number.isSafeInteger(turn));
+  assert.equal(turn, playing.playout.turn);
+  assert(delivered <= proof.audioAtInterrupt, 'Server sent more audio frames than the peer before the cut');
   await until('operation receipts', () => proof.operation);
   await terminal(body,'done');
   assert(proof.corrected && proof.focus.accepted);
@@ -173,7 +183,11 @@ try {
   await until('late O5 audio', () => fixture.audioCount() > proof.audioAtInterrupt);
   await wait(450);
   assert.equal(audioFrames,delivered);
-  assert.equal((await state()).mouth,0);
+  const afterLateAudio = await state();
+  assert.deepEqual(afterLateAudio.playout,cut.playout, 'In-flight audio must not restart the player');
+  assert.equal(afterLateAudio.mouth,0);
+  assert.equal(afterLateAudio.params.ParamMouthOpenY,0);
+  assert(afterLateAudio.rms < .01);
   assert.equal(await status(background),'running');
   console.log('Cut',cut.playout,cut.body);
   // Negative wire test. The real ledger is still terminal.
@@ -219,6 +233,26 @@ try {
   assert.equal(proof.connections,2);
   assert.equal(proof.peakClients,1);
   assert.equal(await page.evaluate(()=>window.inputs),2);
+
+  // A missed terminal event must also recover if the first snapshot fails.
+  // Keep the reconnected socket open and issue no more task updates.
+  const retryJob = await fixture.submit('cancel');
+  await see('retry job running', s => s.body.running === 1);
+  const beforeReconnect = management;
+  let snapshots = 0;
+  await page.route(origin+'/api/v1/tasks', route => {
+    if (management > beforeReconnect && ++snapshots === 1) {
+      return route.fulfill({ status:503, json:{ code:503, msg:'Temporary snapshot failure' } });
+    }
+    return route.continue();
+  });
+  fixture.dropManagement();
+  assert((await api('/delegations/'+retryJob+'/stop',{})).stopped);
+  await terminal(retryJob,'cancelled');
+  await until('failed reconnect snapshot', () => snapshots > 0);
+  await see('retried terminal', s => !s.body.running && s.body.result === 'cancelled');
+  assert.equal(management,beforeReconnect+1);
+  assert(snapshots >= 2, 'Expected a retry on the same connection');
   assert(interactionInput.has('control'));
   assert(!interactionInput.has('text.input') && !interactionInput.has('card.event'),
     'A body observation must not impersonate typed speech or a card action');
@@ -237,7 +271,7 @@ try {
       expression:concurrent.driver.performanceActive, focused:concurrent.focused, playing:concurrent.body.playing },
     expressionReceipt:proof.expressionOperation.recipients[0].status,
     gestureReceipt:proof.stopped.recipients[0].status, replacementReceipt:proof.operation.recipients[0].status,
-    naturalDrain:true, physicalInputYield:true,
+    naturalDrain:true, physicalInputYield:true, reconnectSnapshots:snapshots,
   };
   console.log('PASS',JSON.stringify(summary));
   writeFileSync(join(out,'results.json'),JSON.stringify(summary,null,2));
