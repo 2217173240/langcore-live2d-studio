@@ -73,7 +73,7 @@ function unit(value: number) {
 let lastRevision = 0;
 function nextRevision() { return lastRevision = Math.max(lastRevision + 1, Date.now()); }
 
-export function createStage(host: { getPlaybackLevel(): number }, bridge: { driverUrl: string; dispose(): void }) {
+export function createStage(host: { getPlaybackLevel(): number }, bridge: { driverUrl: string; beforeFrame?(playing: boolean): void; dispose(): void }) {
   const lifetime = new AbortController();
   const mask = createMask();
   const frame = new HostRenderFrame();
@@ -207,6 +207,7 @@ export function createStage(host: { getPlaybackLevel(): number }, bridge: { driv
       gazeSent = now;
     }
     if (now >= yieldingUntil && !contacts?.held()) frame.setPhysicalInputYield(false);
+    if (body.active) bridge.beforeFrame?.(body.playing);
     const hint = semanticHint(body, status);
     driver.setLiveSemanticHint(hint);
     stepExpressionTarget(manual, target, dt);

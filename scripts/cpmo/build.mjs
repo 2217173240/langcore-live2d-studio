@@ -81,7 +81,7 @@ export async function buildPet(host, driverPort = 46793, diagnostics = false) {
   writeFileSync(join(live,'banana.js'),output[0].code);
   writeFileSync(join(live,'banana.d.ts'),`
 import type { PetStageContract, PetStageHost } from './stage-contract';
-export function createStage(host: PetStageHost, bridge: {driverUrl:string; dispose():void}): PetStageContract & {
+export function createStage(host: PetStageHost, bridge: {driverUrl:string; beforeFrame(playing:boolean):void; dispose():void}): PetStageContract & {
   update(snapshot: {active:boolean; muted:boolean; playing:boolean; running:number; pendingPermission:boolean;
     result?:'done'|'failed'|'cancelled'; activity?:'progress'|'tool_call'|'tool_result'|'control'; interrupt:boolean}): void;
   sendObservation(observation: unknown): void;

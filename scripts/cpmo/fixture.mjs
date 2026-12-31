@@ -11,7 +11,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 
-const toolNames = ['observe', 'get_capabilities', 'focus', 'perform', 'get_operation'].map(k => 'mcp_body_avatar_' + k);
+const toolNames = ['observe', 'get_capabilities', 'focus', 'perform', 'get_operation', 'interrupt'].map(k => 'mcp_body_avatar_' + k);
 
 // The pinned upstream stub supplies all handshake, flow control and turn frames.
 // Change just its all-zero signal in a temporary copy so actual RMS can be tested.
@@ -60,19 +60,26 @@ function modelEndpoint(proof, bodyGate, backgroundGate, speechGate) {
     proof.tools = tools.map(tool => tool.function.name).filter(name => name.startsWith('mcp_body_'));
     const results = messages.filter(m => m.role === 'tool');
     function call(name, args = {}) {
-      assert(proof.tools.includes(name), 'Tool missing from Brain schema: ' + name);
+      assert(tools.some(tool => tool.function.name === name), 'Tool missing from Brain schema: ' + name);
       send({ content: null, tool_calls: [{
         type: 'function', id: 'body_' + results.length,
         function: { name, arguments: JSON.stringify(args) },
       }] });
     }
-    const [observe, capabilities, focus, perform, operation] = toolNames;
+    const [observe, capabilities, focus, perform, operation, interrupt] = toolNames;
     const result = () => {
       const text = results.at(-1).content;
       assert(text.startsWith('{'), 'Brain reported a tool failure in round ' + results.length);
       return JSON.parse(text);
     };
-    switch (results.length) {
+    // Use Brain's default per-task search instead of forcing every MCP schema
+    // into the initial prompt. The next model request must contain all seven.
+    if (results.length === 0) {
+      assert.deepEqual(proof.tools, []);
+      return call('find_tools', { query:'mcp_body_avatar_' });
+    }
+    assert.equal(proof.tools.length, 7);
+    switch (results.length - 1) {
       case 0: return call(observe);
       case 1: {
         const snapshot = result();
@@ -109,21 +116,41 @@ function modelEndpoint(proof, bodyGate, backgroundGate, speechGate) {
         proof.expression = result();
         assert(proof.expression.operationId);
         return call(perform, {
-          track: 'gesture', durationSec: 2,
+          track: 'gesture', durationSec: 20, requestId: 'initial-gesture',
           keyframes: [5, -16, 0].map((angle, t) => ({ t, params: { ParamAngleZ: angle } })),
         });
       case 6:
         proof.gesture = result();
         assert(proof.gesture.operationId);
         assert.notEqual(proof.gesture.operationId, proof.expression.operationId);
-        await Promise.all([bodyGate, delay(4500)]);
+        await bodyGate;
+        return call(operation, { operationId: proof.gesture.operationId });
+      case 7:
+        assert.equal(result().recipients[0].status, 'started');
+        proof.corrected = users.includes('replace gesture');
+        assert(proof.corrected, 'Expected mailbox correction');
+        return call(interrupt, { scope: 'gesture', operationId: proof.gesture.operationId });
+      case 8:
+        assert.equal(result().deliveredTo, 1);
+        return call(operation, { operationId: proof.gesture.operationId });
+      case 9:
+        proof.stopped = result();
+        assert.equal(proof.stopped.recipients[0].status, 'interrupted');
+        return call(perform, {
+          track: 'gesture', durationSec: 1.5, requestId: 'corrected-gesture',
+          keyframes: [0, 10, 0].map((angle, i) => ({ t:i*.75, params: { ParamAngleX: angle } })),
+        });
+      case 10:
+        proof.replacement = result();
+        assert(proof.replacement.operationId && proof.replacement.operationId !== proof.gesture.operationId);
+        await delay(2500);
         return call(operation, { operationId: proof.expression.operationId });
       default: {
         // Completion is a renderer receipt, never a duration estimate. A slow
         // GPU may still be in 'started' on the first poll.
         const reply = result();
         const expression = !proof.expressionOperation;
-        const expected = expression ? proof.expression : proof.gesture;
+        const expected = expression ? proof.expression : proof.replacement;
         assert.equal(reply.operationId, expected.operationId);
         const status = reply.recipients[0].status;
         if (['sent','queued','started'].includes(status) && results.length < 20) {
@@ -133,11 +160,9 @@ function modelEndpoint(proof, bodyGate, backgroundGate, speechGate) {
         assert.equal(status, 'done');
         if (expression) {
           proof.expressionOperation = reply;
-          return call(operation, { operationId: proof.gesture.operationId });
+          return call(operation, { operationId: proof.replacement.operationId });
         }
         proof.operation = reply;
-        proof.corrected = users.includes('correction');
-        assert(proof.corrected, 'Expected mailbox correction');
         return send({ content: 'Gesture complete, correction received' });
       }
 
@@ -203,7 +228,6 @@ export async function startFixture(hostDir, mcpEntry, webPort = 46792, webDist) 
         timeoutMs: 90000, totalTimeoutMs: 120000,
       },
       perception: { kwsEnabled: false, faceEnabled: false },
-      'brain-tools': { mcpToolsDeferred: false },
       mcp: { servers: [{ label: 'Body', enabled: true, ...mcpEntry, name: 'body' }] },
     }), { mode: 0o600 });
     host = await startServer({
@@ -254,6 +278,10 @@ export async function startFixture(hostDir, mcpEntry, webPort = 46792, webDist) 
     }
     return {
       port, proof, o5, audioCount, allowGesture: speech.resolve, finishBody: body.resolve, finishBackground: background.resolve,
+      injectLateRunning(delegationId) {
+        const frame = { type:'delegation.event', data:{ delegationId, status:'running', ts:Date.now() - 1000 } };
+        for (const socket of host.admin.wss.clients) socket.send(JSON.stringify(frame));
+      },
       dropManagement() {
         assert.equal(host.admin.wss.clients.size, 1);
         for (const socket of host.admin.wss.clients) socket.terminate();

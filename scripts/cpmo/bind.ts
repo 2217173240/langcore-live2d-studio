@@ -12,9 +12,21 @@ export function attach(host: PetStageHost) {
   const sessions = useInteractionSessionStore;
   const stage = createStage(host, {
     driverUrl: 'ws://127.0.0.1:__BODY_PORT__/ws/agent-driver?role=pet',
+    // Session store meters tick at 100ms. Also catch short playout edges
+    // at draw time, without another timer, player or audio subscription.
+    beforeFrame(wasPlaying: boolean) {
+      if (wasPlaying !== !!getBodyPlayout()?.playing) sync();
+    },
     dispose() { lifetime.abort(); },
   });
   const live = new Set<string>();
+  // A duplicate or delayed /ws update cannot revive a settled job. Retain
+  // only recent IDs for this mounted canvas, never task contents or history.
+  const settled = new Set<string>();
+  function retire(id: string) {
+    settled.add(id);
+    if (settled.size > 256) settled.delete(settled.values().next().value!);
+  }
   let version = 0;
   let resultUntil = 0;
   let activityUntil = 0;
@@ -68,6 +80,7 @@ export function attach(host: PetStageHost) {
   // the voice transcript. No second subscription, task execution or task log.
   function task(event: Event) {
     const { delegationId, status } = (event as CustomEvent<TaskStatusLike>).detail;
+    if (settled.has(delegationId)) return;
     const next = toDelegationStatus(status);
     if (isLiveDelegation(next)) {
       live.add(delegationId);
@@ -76,6 +89,7 @@ export function attach(host: PetStageHost) {
       result = undefined;
     } else {
       live.delete(delegationId);
+      retire(delegationId);
       result = next as typeof result;
       resultUntil = performance.now() + 3000;
     }
@@ -95,8 +109,19 @@ export function attach(host: PetStageHost) {
         void reconcile();
         return;
       }
+      // Recover a terminal signal lost in a /ws outage only for jobs this
+      // stage saw running. Never animate historical results on first mount.
+      const missed = rows.find(row => live.has(row.id) && !isLiveDelegation(toDelegationStatus(row.status)));
+      if (missed) {
+        result = toDelegationStatus(missed.status) as typeof result;
+        resultUntil = performance.now() + 3000;
+      }
       live.clear();
-      for (const row of rows) if (isLiveDelegation(toDelegationStatus(row.status))) live.add(row.id);
+      for (const row of rows) {
+        if (!isLiveDelegation(toDelegationStatus(row.status))) {
+          if (settled.size < 256 || row === missed) retire(row.id);
+        } else if (!settled.has(row.id)) live.add(row.id);
+      }
       sync();
     } catch { /* Keep the last known state until the host reconnects. */ }
   }

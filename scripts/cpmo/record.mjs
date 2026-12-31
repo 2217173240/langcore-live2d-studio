@@ -23,17 +23,22 @@ export async function record(page, out) {
     caption.append(heading,description,detail,note);
     document.body.append(caption);
     window.stopDiagnostics = () => { clearInterval(timer); caption.remove(); };
+    let cutGeneration, cutUntil = 0;
     const timer = setInterval(() => {
       const s = window.inspectBody?.();
       if (!s) return;
       const {body,driver,playout} = s;
-      const voice = playout?.cut ? '已打断' : body.playing ? '播放中' : body.active ? '聆听' : '待机';
+      if (playout?.cut && playout.generation !== cutGeneration) {
+        cutGeneration = playout.generation;
+        cutUntil = performance.now() + 1400;
+      }
+      const voice = playout?.cut && performance.now() < cutUntil ? '已打断' : body.playing ? '播放中' : body.active ? '聆听' : '待机';
       const activity = [s.focused && '共注视',driver.gestureActive && '手势',
         driver.performanceActive && '表情', s.yielding && '指针跟随'].filter(Boolean).join('  ·  ') || '自然动作';
       detail.textContent = [
         '语音  '+voice+'     已播 '+((playout?.playedMs ?? 0)/1000).toFixed(2)+' s     RMS '+s.rms.toFixed(3),
-        '身体  '+activity+'     嘴型 '+s.mouth.toFixed(2),
-        '后台  '+body.running+' 项进行中    '+(body.pendingPermission?'等待授权':({done:'已完成',failed:'执行失败',cancelled:'已取消'})[body.result] || ''),
+        '身体  '+activity+'     嘴型 '+s.params.ParamMouthOpenY.toFixed(2),
+        '后台  '+body.running+' 项进行中    '+(body.pendingPermission?'等待授权':({done:'收到完成回执',failed:'已收到模拟失败回执',cancelled:'指定任务已取消'})[body.result] || ''),
       ].join('\n');
     },100);
   });

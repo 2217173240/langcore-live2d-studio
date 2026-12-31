@@ -1,5 +1,7 @@
 # CPM-o Desktop × LCLive2D: full-duplex embodied agent integration
 
+See [the private source build, run instructions and current acceptance boundaries](CPMO_DESKTOP.md).
+
 ## Scope and product contract
 
 Give an existing personal agent a natural Live2D body. Adopt CPM-o Desktop as the existing full-duplex agent and execution owner; keep the LCLive2D renderer, character creation/role packs, and embodiment capabilities. **Do not build or independently maintain another personal-agent harness, memory database, scheduler, task executor, model fleet, computer-use stack, or second audio session.** The body is provider-independent; upstream native full-duplex model and agent upgrades should improve it without new body-side orchestration.

@@ -41,7 +41,7 @@ try {
   assert.equal(ready.armed, false);
   assert(['kws_not_running','unavailable'].includes(ready.reason));
   let audioFrames = 0, bodyLinks = 0, contacts = 0, management = 0;
-  const phases = new Set(), results = new Set();
+  const phases = new Set(), results = new Set(), receipts = new Set();
   let sawPermission = false;
   page.on('websocket', ws => {
     const path = new URL(ws.url()).pathname;
@@ -53,6 +53,7 @@ try {
     ws.on('framesent', ({payload}) => {
       const frame = JSON.parse(String(payload));
       if (frame.type === 'hello') bodyLinks++;
+      if (frame.type === 'event') receipts.add(frame.requestId + ':' + frame.event);
       const data = frame.observation?.data;
       if (data?.kind === 'contact') contacts++;
       if (data?.key === 'floor') phases.add(data.value.phase);
@@ -98,8 +99,10 @@ try {
   const status = async id => (await api('/tasks/'+id)).status;
   const terminal = (id, expected) => until(expected, async () => (await status(id)) === expected);
   await page.goto(origin+'/pet');
-  await page.locator('.pet-root[data-renderer="orb"]').waitFor();
-  await command('role:langcore');
+  // Enter through the standard browser fallback to the desktop menu.
+  await page.locator('.orb-target').click({button:'right'});
+  await page.getByRole('menuitem', {name:/^(角色|Character)/}).click();
+  await page.getByRole('menuitemradio', {name:/Yuhe-chan/}).press('Enter');
   const first = await see('Banana loaded', s => s.ready && s.role === 'langcore');
   await until('MCP ready', () => bodyLinks);
   const rect = await page.locator('.pet-canvas-wrap canvas').first().boundingBox();
@@ -122,18 +125,21 @@ try {
   await wait(100);
   const body = await fixture.submit('body');
   await see('PCM before Brain action', s => s.playout?.playing && s.rms>.02 && s.mouth>.01 && s.body.running>=2);
+  await until('first Brain observation', () => proof.expressionId);
   await page.mouse.move(x+95,y-65);
   await see('pointer yielded', s => !s.yielding);
   fixture.allowGesture();
   await until('Brain invoked gesture', () => proof.gesture);
   console.log('Agent received', proof.observations.map(o=>o.data.key||o.data.kind));
-  assert((await api('/delegations/'+body+'/send',{message:'correction'})).sent);
-  fixture.finishBody();
-  const concurrent = await see('both channels', s => s.driver.gestureActive && s.driver.performanceActive && s.focused);
+  assert((await api('/delegations/'+body+'/send',{message:'replace gesture'})).sent);
+  // A slow renderer can see a short audio gap between chunks. Require all
+  // channels to be active in the very same sampled frame.
+  const concurrent = await see('both channels during playout', s =>
+    s.driver.gestureActive && s.driver.performanceActive && s.focused &&
+    s.body.playing && s.playout?.playing && s.playout.playedMs > 0 && s.body.running >= 2);
   assert.equal(concurrent.driver.ownsOutput,false);
-  assert(concurrent.body.playing && concurrent.playout.playedMs>0 && concurrent.body.running>=2);
   assert.equal(proof.gesture.recipients[0].audio,'none');
-  const playing = await see('actual playout', s => s.playout?.playing && s.rms>.02 && s.mouth>.01 && s.body.running>=2);
+  const playing = await see('actual playout', s => s.playout?.playing && s.rms>.02 && s.mouth>.01 && s.params.ParamMouthOpenY>.01 && s.body.running>=2);
   console.log('Playback',playing.rms,playing.mouth,playing.playout,playing.body);
 
   await page.mouse.move(x-95,y-70);
@@ -141,15 +147,22 @@ try {
   await see('still speaking',s => s.body.playing && s.status==='speaking' && s.rms>.01);
   await command('interrupt');
   await until('control:interrupt', () => proof.audioAtInterrupt !== null);
-  const cut = await see('cut', s => s.playout?.cut && !s.body.playing && !s.mouth && s.rms<.01);
+  const cut = await see('cut', s => s.playout?.cut && !s.body.playing && !s.mouth && !s.params.ParamMouthOpenY && s.rms<.01);
+  assert(cut.driver.gestureActive, 'Speech cut must leave the gesture alone');
+  fixture.finishBody();
   const delivered = audioFrames;
   await until('operation receipts', () => proof.operation);
   await terminal(body,'done');
   assert(proof.corrected && proof.focus.accepted);
-  assert(proof.permissions.length>=8);
+  assert(proof.permissions.length>=12);
+  console.log('Renderer receipts', [...receipts]);
+  await until('interrupted and replaced receipts', () =>
+    receipts.has('initial-gesture:interrupted') && receipts.has('corrected-gesture:done'), 4000);
   assert.deepEqual(proof.operation.recipients.map(r=>r.status),['done']);
   assert.deepEqual(proof.expressionOperation.recipients.map(r=>r.status),['done']);
-  assert(proof.observations.some(o=>o.data.kind==='contact' && o.silent && o.data.region));
+  const tap = proof.observations.find(o => o.data.kind === 'contact');
+  assert(tap?.silent && tap.data.region && tap.data.dtMs > 0 && tap.data.uv.length === 2);
+  assert(proof.observations.some(o => o.silent && o.data.key === 'feedback' && o.data.value === 'tap'));
   assert(proof.coGaze && proof.coGaze.silent);
   await until('late O5 audio', () => fixture.audioCount() > proof.audioAtInterrupt);
   await wait(450);
@@ -157,6 +170,11 @@ try {
   assert.equal((await state()).mouth,0);
   assert.equal(await status(background),'running');
   console.log('Cut',cut.playout,cut.body);
+  // Negative wire test. The real ledger is still terminal.
+  await see('work remaining', s => s.body.running === 1);
+  fixture.injectLateRunning(body);
+  await wait(350);
+  assert.equal((await state()).body.running, 1);
   const cancel = await fixture.submit('cancel');
   await until('task executing',()=>proof.cancelStarted);
   assert((await api('/delegations/'+cancel+'/stop',{})).stopped);
@@ -172,7 +190,7 @@ try {
   fixture.finishBackground();
   await terminal(background,'done');
   await until('admin reconnect', () => management >= 2);
-  await see('no live jobs', s => !s.body.running && s.active);
+  const recovered = await see('recovered terminal', s => !s.body.running && s.active && s.body.result==='done');
   assert(phases.has('interrupted') && phases.has('playing'));
   assert(sawPermission && results.has('done') && results.has('cancelled'));
   assert.equal(proof.peakClients,1);
@@ -199,12 +217,18 @@ try {
   const summary = {
     role:first.role, real:'CPM-o startServer + Brain, MCP, /pet, PcmPlayer and Banana',
     synthetic:'model endpoints, microphone input, one-time permissions',
-    management, wake:ready.reason, sessions:proof.connections, peak:proof.peakClients, links:bodyLinks, permissions:proof.permissions.length,
+    management, discovered:proof.tools.length, wake:ready.reason, sessions:proof.connections, peak:proof.peakClients, links:bodyLinks, permissions:proof.permissions.length,
     observed:[...new Set([...proof.observations,proof.coGaze].map(o=>o.data.key||o.data.kind))], phases:[...phases],
-    expression:proof.expressionId, gesture:'done', corrected:proof.corrected,
-    aborted:proof.aborted, unrelated:'done', results:[...results],
-    playing:{rms:playing.rms,mouth:playing.mouth,clock:playing.playout}, cut:{rms:cut.rms,mouth:cut.mouth,clock:cut.playout},
+    expression:proof.expressionId, corrected:proof.corrected, recovered:recovered.body.result,
+    aborted:proof.aborted, unrelated:await status(background), results:[...results],
+    playing:{rms:playing.rms,mouth:playing.params.ParamMouthOpenY,clock:playing.playout}, cut:{rms:cut.rms,mouth:cut.params.ParamMouthOpenY,clock:cut.playout},
     staleDropped:true, errors,
+    roleMenu:true, inputs:await page.evaluate(()=>window.inputs), dragContacts:0,
+    concurrent:{ running:concurrent.body.running, gesture:concurrent.driver.gestureActive,
+      expression:concurrent.driver.performanceActive, focused:concurrent.focused, playing:concurrent.body.playing },
+    expressionReceipt:proof.expressionOperation.recipients[0].status,
+    gestureReceipt:proof.stopped.recipients[0].status, replacementReceipt:proof.operation.recipients[0].status,
+    naturalDrain:true, physicalInputYield:true,
   };
   console.log('PASS',JSON.stringify(summary));
   writeFileSync(join(out,'results.json'),JSON.stringify(summary,null,2));
