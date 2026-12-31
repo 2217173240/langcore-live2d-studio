@@ -298,6 +298,30 @@ test('queued receipts alone cannot grow the live playback list indefinitely', { 
   assert.fail('queued clips accumulated past both windows');
 });
 
+test('an owner waiting for uploads can still play and record again after a take fails', { timeout: 10000 }, async t => {
+  const { base, url, post, status } = await bridge(t);
+  const ws = await recordingClient(url, status);
+  let last;
+  for (let i = 0; i <= AGENT_QUEUE_CAPACITY; i++) {
+    const incoming = once(ws, 'message', { signal: t.signal });
+    await post('perform', { record: { outputPath: `take-${i}.webm` } });
+    const { requestId, playbackId } = JSON.parse((await incoming)[0]);
+    last = { type: 'event', requestId, playbackId };
+    ws.send(JSON.stringify({ ...last, event: 'done' }));
+  }
+  await until(() => status().lastEvent?.requestId === last.requestId && status().lastEvent.event === 'done');
+  const rejected = await fetch(base + 'perform', {
+    method: 'POST', body: JSON.stringify({ record: { outputPath: 'overflow.webm' } }),
+  });
+  assert.equal(rejected.status, 429);
+  assert.equal((await rejected.json()).deliveredTo, 0);
+  assert.equal(status().latestRecording.requestId, last.requestId);
+  assert.equal((await post('perform', {})).deliveredTo, 1);
+  ws.send(JSON.stringify({ ...last, event: 'error', component: 'recording', detail: 'upload failed' }));
+  await until(() => status().latestRecording.state === 'error');
+  assert.equal((await post('perform', { record: { outputPath: 'retry.webm' } })).deliveredTo, 1);
+});
+
 test('a recording failure remains visible after playback ends, including when a request ID is reused', async t => {
   const { base, url, post, status } = await bridge(t);
   const ws = await recordingClient(url, status);
