@@ -1,5 +1,5 @@
 import { copyTextToClipboard, selectCopyField } from '../utils/clipboard';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Copy, Download, Eraser, Pencil, SquareDashedMousePointer, Trash2, Undo2, X } from 'lucide-react';
 import { useI18n, type Locale } from '../i18n/translations';
@@ -7,7 +7,7 @@ import { REGION_FEEDBACK_BUTTON_LABEL } from './regionFeedbackLabels';
 import { PromptDialog } from './PromptDialog';
 import { PARAM_DEFINITIONS, type ParamValues, type PartRect as ModelRect, type RigManifest } from '../types/live2d';
 import type { PartStateMap } from '../characters/partVisibility';
-import { findHitParts, type HitPart } from './regionFeedbackParts';
+import { createRegionHitTester, findHitParts, type HitPart } from './regionFeedbackParts';
 
 /**
  * Region feedback: drag boxes over the stage, write what is wrong with each spot,
@@ -329,62 +329,6 @@ function boxToClient(manifest: RigManifest, rect: DOMRect, view: ViewState, box:
   const [l, t] = modelToClient(manifest, rect, view, box.x, box.y);
   const [r, b] = modelToClient(manifest, rect, view, box.x + box.w, box.y + box.h);
   return new DOMRect(l, t, r - l, b - t);
-}
-
-const partImageCache = new Map<string, Promise<HTMLImageElement | null>>();
-
-function loadPartImage(src: string): Promise<HTMLImageElement | null> {
-  let pending = partImageCache.get(src);
-  if (!pending) {
-    pending = new Promise((resolve) => {
-      const img = new Image();
-      img.onload = () => resolve(img);
-      img.onerror = () => resolve(null);
-      img.src = src;
-    });
-    partImageCache.set(src, pending);
-  }
-  return pending;
-}
-
-/**
- * Refine the bounds-based hits with the textures themselves: a part only counts when it
- * has opaque pixels inside the box, and boxShare becomes the share of the box it paints.
- */
-async function measureHitParts(rough: HitPart[], box: ModelRect): Promise<HitPart[]> {
-  const SIZE = 48;
-  const probe = document.createElement('canvas');
-  probe.width = SIZE;
-  probe.height = SIZE;
-  const ctx = probe.getContext('2d', { willReadFrequently: true });
-  if (!ctx) return rough;
-  const refined: HitPart[] = [];
-  for (const hit of rough) {
-    const img = await loadPartImage(hit.part.src);
-    if (!img || img.naturalWidth === 0) {
-      refined.push(hit);
-      continue;
-    }
-    const b = hit.part.bounds;
-    const kx = img.naturalWidth / Math.max(1, b.w);
-    const ky = img.naturalHeight / Math.max(1, b.h);
-    const ix0 = Math.max(box.x, b.x);
-    const iy0 = Math.max(box.y, b.y);
-    const ix1 = Math.min(box.x + box.w, b.x + b.w);
-    const iy1 = Math.min(box.y + box.h, b.y + b.h);
-    ctx.clearRect(0, 0, SIZE, SIZE);
-    try {
-      ctx.drawImage(img, (ix0 - b.x) * kx, (iy0 - b.y) * ky, (ix1 - ix0) * kx, (iy1 - iy0) * ky, 0, 0, SIZE, SIZE);
-      const data = ctx.getImageData(0, 0, SIZE, SIZE).data;
-      let solid = 0;
-      for (let i = 3; i < data.length; i += 4) if (data[i] > 24) solid++;
-      const boxShare = hit.boxShare * (solid / (SIZE * SIZE));
-      if (boxShare >= 0.01) refined.push({ ...hit, boxShare });
-    } catch {
-      refined.push(hit);
-    }
-  }
-  return refined;
 }
 
 /** Screenshot of the box plus some surrounding context, with the box outlined in red. */
@@ -830,6 +774,7 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
   onCountChange,
 }) => {
   const copy = REGION_FEEDBACK_COPY[locale] ?? REGION_FEEDBACK_COPY.en;
+  const measureHitParts = useMemo(createRegionHitTester, [manifest, active]);
   const overlayRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<{ startX: number; startY: number; pointerId: number } | null>(null);
   const nextIdRef = useRef(1);
