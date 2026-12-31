@@ -61,12 +61,27 @@ browserTest('SAR restores live and imported art after GPU loss, saves the select
   await canExport.waitFor();
   await redSubject();
 
+  // The shader should have no stars to visit when glitter is off, even after a GPU reset.
+  const glints = enabled => page.waitForFunction(([canvas, on]) => {
+    const gl = canvas.getContext('webgl');
+    const program = gl.getParameter(gl.CURRENT_PROGRAM);
+    const count = gl.getUniform(program, gl.getUniformLocation(program, 'u_glintCount'));
+    return on ? count > 0 : count === 0;
+  }, [displayHandle, enabled]);
+  const glitter = page.getByRole('slider', { name: copy.sliders.sand, exact: true });
+  await glints(false);
+  await glitter.press('ArrowRight');
+  await glints(true);
+  await glitter.press('Home');
+  await glints(false);
+
   await button(lib, ws.tabInUse).click();
   const exported = await download(page, button(lib, ws.exportFile));
   const current = itemFromFile(JSON.parse(exported.data));
   assert.equal(current.name, 'Rose');
   assert.equal(current.face.character, face.character);
   assert.equal(current.effect.depth, 20);
+  assert.equal(current.effect.sand, 0);
   assert.equal(current.settings.back, 2);
 
   const actorHandle = await actor.elementHandle();

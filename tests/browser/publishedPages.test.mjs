@@ -6,10 +6,10 @@ import { browserTest } from '../helpers/browser.mjs';
 const base = 'https://langcore-live2d-studio.togetherconsider.workers.dev';
 const file = path => new URL('../../' + path, import.meta.url);
 const read = path => readFileSync(file(path), 'utf8');
+const about = { 'zh-CN': 'about/', en: 'en/about/', 'zh-TW': 'zh-TW/about/' };
 const routes = [
   ['index.html', '/'],
-  ['public/about/index.html', '/about/'],
-  ['public/en/about/index.html', '/en/about/'],
+  ...Object.values(about).map(path => [`public/${path}index.html`, '/' + path]),
 ];
 
 browserTest('canonical pages, social previews and sitemap describe the published site', async (t, { page, origin }) => {
@@ -26,6 +26,7 @@ browserTest('canonical pages, social previews and sitemap describe the published
       const all = selector => Array.from(doc.querySelectorAll(selector));
       return {
         title: doc.title.trim(),
+        language: doc.documentElement.lang,
         canonical: all('link[rel~=canonical]').map(link => link.getAttribute('href')),
         robots: all('meta[name=robots]').map(meta => meta.content),
         meta: Object.fromEntries(all('meta[content]').map(tag => [tag.name || tag.getAttribute('property'), tag.content])),
@@ -58,20 +59,24 @@ browserTest('canonical pages, social previews and sitemap describe the published
       assert.equal(app.offers.price, '0');
     } else {
       assert.ok(data.heading, path);
+      assert.equal('/' + about[data.language], route, path);
       for (const mount of ['', '/studio', '/nested/studio']) {
         const home = origin + mount + '/';
-        const [language, alternate] = route === '/about/' ? ['en', 'en/about/'] : ['zh-CN', 'about/'];
         for (const suffix of ['', 'index.html']) {
           const url = origin + mount + route + suffix;
           const links = data.links.map(href => new URL(href, url)).filter(link => link.origin === origin);
           assert.ok(links.some(link => link.href === home), `No Studio link from ${url}`);
           for (const link of links) assert.ok(link.href.startsWith(home), `${link.href} leaves ${home}`);
-          assert.equal(new URL(data.switchLanguage[language], url).href, home + alternate, url);
+          for (const [language, alternate] of Object.entries(about)) {
+            if (route === '/' + alternate) continue;
+            assert.equal(new URL(data.switchLanguage[language], url).href, home + alternate, url);
+          }
           assert.equal(new URL(data.preview, url).href, home + 'seo/studio-preview.png', url);
         }
       }
-      assert.equal(data.languages['zh-CN'], base + '/about/', path);
-      assert.equal(data.languages.en, base + '/en/about/', path);
+      for (const [language, alternate] of Object.entries(about)) {
+        assert.equal(data.languages[language], base + '/' + alternate, path);
+      }
       assert.equal(data.scripts, 0, path);
       assert.match(data.text, /AGPL-3\.0-only/);
       assert.match(data.text, /CC BY-NC-ND 4\.0/);
@@ -88,7 +93,7 @@ browserTest('canonical pages, social previews and sitemap describe the published
   assert.ok(read('public/robots.txt').includes('Sitemap: ' + base + '/sitemap.xml'));
 });
 
-browserTest('Studio and all four README grids link to the credited works in gallery order', async (t, { page, origin }) => {
+browserTest('Studio and localized README grids link to the credited works in gallery order', async (t, { page, origin }) => {
   if (!existsSync(file('public/characters/'))) return t.skip('Workshop artwork and guides are omitted from the source ZIP');
   const pieces = JSON.parse(read('src/workshop/pieces.json'));
   await page.goto(origin + '/?mode=manual');
@@ -105,7 +110,8 @@ browserTest('Studio and all four README grids link to the credited works in gall
   }
 
   for (const [locale, path] of Object.entries({
-    'zh-CN': 'README.md', en: 'README.en.md', ja: 'docs/README.ja.md', ko: 'docs/README.ko.md',
+    'zh-CN': 'README.md', 'zh-TW': 'docs/README.zh-TW.md', en: 'README.en.md',
+    ja: 'docs/README.ja.md', ko: 'docs/README.ko.md',
   })) {
     const grid = read(path).match(/<!-- WORKSHOP_GRID_START -->([\s\S]+?)<!-- WORKSHOP_GRID_END -->/)?.[1];
     assert.ok(grid, path);

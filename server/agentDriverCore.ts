@@ -1101,12 +1101,14 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       }
       const capacity = AGENT_QUEUE_CAPACITY + 1;
       let pending = 0;
+      let uploading = 0;
       // A responsive renderer can hold one active clip and a full FIFO while
       // it accepts a replacement. Credit only that many identified receipts.
       let acknowledgedSlots = owner.capabilities.supportsPlaybackId ? capacity : 0;
       for (const p of playbacks.values()) {
-        if (p.owner === owner && p.phase !== 'uploading') {
-          if (acknowledgedSlots > 0 && (p.phase === 'started' || p.phase === 'queued')) acknowledgedSlots--;
+        if (p.owner === owner) {
+          if (p.phase === 'uploading') uploading++;
+          else if (acknowledgedSlots > 0 && (p.phase === 'started' || p.phase === 'queued')) acknowledgedSlots--;
           else pending++;
         }
         if (!p.owner.capabilities.supportsPlaybackId && p.requestId === requestId && targets.includes(p.owner)) {
@@ -1115,7 +1117,8 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
         }
       }
       // Both newly sent clips and interrupts awaiting retirement use the same window.
-      if (pending >= capacity) {
+      // A renderer can finish many takes before the first upload expires. Keep ordinary playback available.
+      if (pending >= capacity || (outputPath && uploading >= capacity)) {
         sendJson(res, 429, { ok: false, error: 'CLIENT_QUEUE_FULL', requestId, deliveredTo: 0 });
         return true;
       }

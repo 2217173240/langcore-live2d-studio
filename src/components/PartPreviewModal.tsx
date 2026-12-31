@@ -13,6 +13,7 @@ import type { Live2DPartMeta } from '../types/live2d';
 import { useModalDialog } from '../hooks/useModalDialog';
 import { useI18n } from '../i18n/translations';
 import { resolvePartDownloadHref } from '../utils/optimizedPartSrc';
+import { wheelZoomNotches } from '../utils/wheelZoom';
 import { AssetDownload } from './AssetDownload';
 
 interface PartPreviewModalProps {
@@ -77,8 +78,8 @@ export const PartPreviewModal: React.FC<PartPreviewModalProps> = React.memo(({
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      const delta = e.deltaY < 0 ? 0.22 : -0.22;
-      setZoom((z) => Math.max(0.5, Math.min(5, +(z + delta).toFixed(2))));
+      const delta = 0.22 * wheelZoomNotches(e);
+      setZoom((z) => Math.max(0.5, Math.min(5, z + delta)));
     };
     stage.addEventListener('wheel', onWheel, { passive: false });
     return () => stage.removeEventListener('wheel', onWheel);

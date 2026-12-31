@@ -39,6 +39,13 @@ function parseCopy(raw: unknown, field: string): CharacterPackCopy {
   };
 }
 
+// Optional small WebP copies of avatar.png for the character menu, bundled as hashed assets.
+const menuAvatars = import.meta.glob<string>('./*/avatar.webp', {
+  eager: true,
+  query: '?url',
+  import: 'default',
+});
+
 function parseCharacterPack(raw: unknown, sourcePath: string): CharacterPack {
   if (!isRecord(raw)) {
     throw new Error(`Character pack ${sourcePath} must export an object`);
@@ -67,6 +74,8 @@ function parseCharacterPack(raw: unknown, sourcePath: string): CharacterPack {
     const rel = asNonEmptyString(c, `${sourcePath}.avatar.candidates[${i}]`);
     return resolvePackAvatar(assetBase, rel);
   });
+  const menuAvatar = menuAvatars[sourcePath.replace(/pack\.json$/, 'avatar.webp')];
+  if (menuAvatar) candidates.unshift(menuAvatar);
   const badgeStyle = raw.avatar.badgeStyle === 'icon' ? 'icon' : 'portrait';
   const render = parseRenderConfig(raw.render, sourcePath);
 

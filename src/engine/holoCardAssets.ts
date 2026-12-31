@@ -10,7 +10,7 @@ import {
   normalizeAssetFilename,
   sortParallaxLayerFiles,
   type AlphaBBox,
-} from './holoCardMath';
+} from './holoCardMath.ts';
 
 export interface ImportedHoloCardBundle {
   name: string;

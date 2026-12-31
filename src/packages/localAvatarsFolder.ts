@@ -277,8 +277,10 @@ async function fetchFolderEntries(
     if (typeof candidate !== 'string') continue;
     const paths = localImagePaths(candidate);
     if (!paths.length || !resolveInside(folder.url, paths[0])) continue;
-    if (images.has(paths[0])) hasPortrait = true;
-    else if (portraits.size < MAX_PORTRAITS) portraits.set(paths[0], paths);
+    // A texture may have loaded from parts/ after its authored path was absent.
+    if (requests.has(paths[0])) {
+      if (paths.some(path => images.has(path))) hasPortrait = true;
+    } else if (portraits.size < MAX_PORTRAITS) portraits.set(paths[0], paths);
   }
   const candidates = [...portraits.values()];
   if (budget.received < budget.limit) await fetchImages(candidates, false);
@@ -344,7 +346,6 @@ export async function loadLocalAvatarPacks(opts: LoadLocalAvatarsOptions): Promi
     } catch (err) {
       if (err instanceof AbortedFetch || opts.signal?.aborted) break;
       failures.push({ folder: folder.name, reason: errorReason(err) });
-      if (err instanceof LocalPackLimitError) break;
     } finally {
       abortFolder();
       opts.signal?.removeEventListener('abort', abortFolder);

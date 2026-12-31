@@ -737,5 +737,22 @@
       "ja": "AI 娘・DeepSeek、GLM、Kimi、MiniMax、Qwen",
       "ko": "AI 소녀 · DeepSeek, GLM, Kimi, MiniMax, Qwen"
     }
+  },
+  {
+    "id": "bv1fb2wzaeyt",
+    "platform": "bilibili",
+    "cover": "bv1fb2wzaeyt.jpg",
+    "coverRatio": 1.778313,
+    "href": "https://www.bilibili.com/video/BV1fb2WzaEyt/",
+    "author": "很甜很甜的砂糖",
+    "date": "2026-12-28",
+    "title": {
+      "zh-CN": "三天 AI 速成 VTuber 皮套",
+      "zh-TW": "三天 AI 速成 VTuber 皮套",
+      "en": "AI VTuber Avatar in Three Days",
+      "ja": "AIで3日間のVTuberモデル制作",
+      "ko": "AI로 3일 만에 VTuber 아바타 제작"
+    },
+    "frameSeconds": 22
   }
 ]

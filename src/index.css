@@ -713,7 +713,6 @@ html.pet-transparent-mode #root {
   .studio-quick-actions button { min-width: 44px; }
 }
 /* Keep the contact visible on the first row even with a sheet or camera open. */
-.brand-short { display: none; }
 @media (pointer: coarse), (max-width: 1023px) {
 }
 @media (max-width: 1023px) {
@@ -721,8 +720,6 @@ html.pet-transparent-mode #root {
 @media (max-width: 529px), (min-width: 568px) and (max-width: 989px) {
   .studio-mobile-header { padding-inline: 6px; gap: 4px; }
   .studio-mobile-header > div:first-child, .studio-mobile-header > div:last-child { gap: 2px; }
-  .studio-mobile-header .brand-short { display: inline; }
-  .studio-mobile-header a:has(.brand-short) > span:first-child { display: none; }
 }
 @media (max-width: 389px), (min-width: 568px) and (max-width: 649px) {
   .studio-mobile-header .character-trigger {
@@ -1169,6 +1166,18 @@ html.pet-transparent-mode #root {
   }
 }
 
+/* Keep a complete slider within reach on short landscape screens, including in manual mode. */
+@media (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
+  .studio-sheet[data-sheet="params"] .studio-sheet-header {
+    gap: 1px;
+    padding: 3px 8px 2px;
+  }
+  .studio-sheet[data-sheet="params"] .studio-reset-label { display: none; }
+  .studio-sheet[data-sheet="params"] > .studio-scroll { padding: 6px 10px; }
+  .mobile-parameters { gap: 2px; }
+  .mobile-parameters [data-parameter] { order: -1; }
+}
+
 .part-preview[open] { display: flex; }
 .part-preview::backdrop { background: transparent; }
 .studio-sheet-actions button {
@@ -1523,9 +1532,6 @@ textarea[readonly], .sar-code {
   .studio-mobile-header .character-trigger > :is(svg, .truncate) { display: none; }
 }
 
-@media (max-width: 389px), (min-width: 568px) and (max-width: 649px) {
-  .studio-mobile-header a:has(.brand-short) { display: none; }
-}
 @media (max-width: 399px), (min-width: 568px) and (max-width: 819px) {
   .studio-mobile-header { padding-inline: 3px; gap: 2px; }
 }

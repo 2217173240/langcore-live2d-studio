@@ -1323,8 +1323,9 @@ export class AgentDriverEngine {
     if (timeline || clip.analyser) {
       // A gesture can outlast the transcript. Use the timeline scaled to the audio, if any.
       const elapsedMs = elapsedSec * 1000;
-      const segment = timeline && elapsedMs < timeline.totalMs ? findSegmentAt(timeline, elapsedMs) : null;
-      const mouthTarget = { ...VISEME_SHAPES[segment?.viseme ?? 'REST'] };
+      const segment =
+        timeline && elapsedMs < timeline.totalMs ? findSegmentAt(timeline, elapsedMs) : null;
+      const mouthTarget: MouthShape = { ...VISEME_SHAPES[segment?.viseme ?? 'REST'] };
 
       if (clip.analyser && clip.analyserBuf) {
         clip.analyser.getByteTimeDomainData(clip.analyserBuf);

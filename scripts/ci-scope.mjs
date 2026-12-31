@@ -9,7 +9,7 @@ function isUntestedDoc(path) {
   if (/^(?:\.agents|\.github\/ISSUE_TEMPLATE)\//.test(path)) return true;
   if (['AGENTS.md', 'CLAUDE.md', '.github/CONTRIBUTING.md'].includes(path)) return true;
   return /^docs\/[^/]+\.md$/i.test(path) &&
-    !/^docs\/(?:ASSETS_LICENSE|DEPLOYMENT|README\.(?:ja|ko))\.md$/i.test(path);
+    !/^docs\/(?:ASSETS_LICENSE|DEPLOYMENT|README\.(?:zh-TW|ja|ko))\.md$/i.test(path);
 }
 
 export function classifyChanges(files, expected) {

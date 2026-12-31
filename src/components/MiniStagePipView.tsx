@@ -4,6 +4,7 @@ import {
   Crosshair,
   Layers,
   Maximize2,
+  Smile,
   Video,
   VideoOff,
   X,
@@ -33,6 +34,7 @@ import {
 } from '../bridge/petPerformance';
 import { useI18n } from '../i18n/translations';
 import { installFastTooltips } from '../utils/fastTooltip';
+import { wheelZoomNotches } from '../utils/wheelZoom';
 
 export interface MiniStagePipViewProps {
   pipWindow: Window;
@@ -45,9 +47,11 @@ export interface MiniStagePipViewProps {
   webcamActive: boolean;
   cameraStarting: boolean;
   faceDetected: boolean;
+  autoExpressionEnabled: boolean;
   renderHookRef: React.MutableRefObject<((params: ParamValues) => void) | null>;
   pipVideoRef: React.Ref<HTMLVideoElement>;
   onToggleCamera: () => void;
+  onToggleAutoExpression: () => void;
   onCalibrate: () => void;
   onClose: () => void;
   onPointerLookAt: (nx: number, ny: number) => void;
@@ -64,9 +68,11 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
   webcamActive,
   cameraStarting,
   faceDetected,
+  autoExpressionEnabled,
   renderHookRef,
   pipVideoRef,
   onToggleCamera,
+  onToggleAutoExpression,
   onCalibrate,
   onClose: onRecall,
   onPointerLookAt,
@@ -276,7 +282,7 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      const factor = e.deltaY < 0 ? 1.07 : 0.93;
+      const factor = 1.07 ** wheelZoomNotches(e);
       setZoom((prev) => clampMiniStageZoom(prev * factor));
     };
 
@@ -462,6 +468,33 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
             <Crosshair className="w-3.5 h-3.5" />
           </button>
         )}
+
+        <button
+          type="button"
+          onClick={onToggleAutoExpression}
+          aria-pressed={autoExpressionEnabled}
+          className="md3-interactive h-7 w-7 rounded-full flex items-center justify-center cursor-pointer shrink-0"
+          style={{
+            background: autoExpressionEnabled
+              ? 'var(--md-sys-color-primary)'
+              : 'var(--md-sys-color-surface-container)',
+            color: autoExpressionEnabled
+              ? 'var(--md-sys-color-on-primary)'
+              : 'var(--md-sys-color-on-surface)',
+          }}
+          aria-label={
+            autoExpressionEnabled
+              ? t.miniStageAutoExpressionOn
+              : t.miniStageAutoExpressionOff
+          }
+          data-tooltip={
+            autoExpressionEnabled
+              ? t.miniStageAutoExpressionOn
+              : t.miniStageAutoExpressionOff
+          }
+        >
+          <Smile className="w-3.5 h-3.5" />
+        </button>
 
         <button
           type="button"

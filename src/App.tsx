@@ -103,6 +103,18 @@ import {
 import { getSpeechEngine, type MouthShape } from './engine/speech';
 import { AgentDriverEngine } from './engine/agentDriver';
 import { createRecordingCanvas } from './engine/recordingCanvas';
+import {
+  createPetAutoExpressionState,
+  noteManualPetExpression,
+  readPetAutoExpressionEnabled,
+  resetPetAutoExpressionState,
+  clearPetAutoExpressionOverlay,
+  createPetAutoExpressionOverlay,
+  renderPetAutoExpressionOverlay,
+  stepPetAutoExpression,
+  writePetAutoExpressionEnabled,
+  type PetAutoExpressionStepInput,
+} from './engine/petAutoExpression';
 import { fitLookToRig, MAX_LOOK_BYTES, parsePreset, serializePreset } from './engine/lookPresetIo';
 import { DesktopModeCapsule, TopToolbar } from './components/TopToolbar';
 import type { HoloCardFrameInput } from './components/HoloCardStage';
@@ -226,6 +238,7 @@ import {
   resolvePetCloseResult,
   shouldPauseStudioAgentDriver,
 } from './stage/stageModes';
+import { wheelZoomNotches } from './utils/wheelZoom';
 const LazyStageCastPanel = lazyPanel(() => import('./stage/StageCastPanel'), 'StageCastPanel');
 import { getKeyframesDurationSec } from './engine/agentTimeline';
 import {
@@ -754,6 +767,22 @@ export function App() {
   const [pipWindow, setPipWindow] = useState<Window | null>(null);
   const [miniStageBusy, setMiniStageBusy] = useState(false);
   const miniStageBusyRef = useRef(false);
+  const [petAutoExpressionEnabled, setPetAutoExpressionEnabled] = useState<boolean>(
+    readPetAutoExpressionEnabled
+  );
+  const petAutoExpressionEnabledRef = useRef(petAutoExpressionEnabled);
+  petAutoExpressionEnabledRef.current = petAutoExpressionEnabled;
+  const [miniStageAutoExpressionId, setMiniStageAutoExpressionId] = useState<string | null>(null);
+  const miniStageAutoExpressionIdRef = useRef<string | null>(null);
+  const miniStageAutoExprStateRef = useRef(createPetAutoExpressionState());
+  const miniStageAutoOverlayRef = useRef(createPetAutoExpressionOverlay());
+  const miniStageAutoShownRef = useRef<ParamValues>(createDefaultParams());
+  const miniStageAutoExprInputRef = useRef<PetAutoExpressionStepInput>({
+    dt: 0,
+    enabled: true,
+    paused: false,
+    presets: [],
+  });
   const unmountedRef = useRef(false);
   const [holoCardOpen, setHoloCardOpen] = useState<boolean>(() => initialQueryRef.current.holoCard);
   const [sarCardOpen, setSarCardOpen] = useState(false);
@@ -1191,6 +1220,39 @@ export function App() {
   );
   const effectivePartStatesRef = useRef(effectivePartStates);
   effectivePartStatesRef.current = effectivePartStates;
+  const activeExpressionPresets = useMemo(
+    () => listExpressionPresets(activePack),
+    [activePack]
+  );
+  const activeExpressionPresetsRef = useRef(activeExpressionPresets);
+  activeExpressionPresetsRef.current = activeExpressionPresets;
+  const miniStageEffectivePartStates = useMemo(
+    () =>
+      miniStageOpen && miniStageAutoExpressionId
+        ? composePartStates(
+            partStates,
+            computeEffectiveVisibility(
+              partStates,
+              miniStageAutoExpressionId,
+              activePack,
+              rigDefaults,
+              exprPartOverrides
+            ),
+            rigOpacities
+          )
+        : effectivePartStates,
+    [
+      activePack,
+      computeEffectiveVisibility,
+      effectivePartStates,
+      exprPartOverrides,
+      miniStageAutoExpressionId,
+      miniStageOpen,
+      partStates,
+      rigDefaults,
+      rigOpacities,
+    ]
+  );
   const outfitAccessoryIds = useMemo(
     () => (manifest ? resolveOutfitAccessoryIds(manifest, activePack.props.map((p) => p.id), activePack.extraOutfitAccessoryIds) : []),
     [activePack.props, activePack.extraOutfitAccessoryIds, manifest]
@@ -1386,6 +1448,7 @@ export function App() {
     manualParamsRef.current = { ...snap.params };
     liveParamStoreRef.current.replace(snap.params);
     setActiveExpressionId(snap.activeExpressionId);
+    noteManualPetExpression(miniStageAutoExprStateRef.current);
     setActiveVowelId(snap.activeVowelId);
     const nextOverrides = snap.exprPartOverrides ? { ...snap.exprPartOverrides } : {};
     exprPartOverridesRef.current = nextOverrides;
@@ -2680,7 +2743,52 @@ export function App() {
     setActiveMotionKey,
     setTelemetry,
     onPipWindowClosed: () => handleRecallMiniStageRef.current(),
+    onAutoExpressionFrame: (finalParams, workingParams, dt, paused) => {
+      const autoState = miniStageAutoExprStateRef.current;
+      const autoInput = miniStageAutoExprInputRef.current;
+      autoInput.dt = dt;
+      autoInput.enabled = petAutoExpressionEnabledRef.current;
+      // Tracking, Agent or a plugin motion owns the pose: no auto expression and no glide-back.
+      const ownedElsewhere = paused || activePluginMotionRef.current !== null;
+      autoInput.paused = ownedElsewhere;
+      autoInput.presets = activeExpressionPresetsRef.current;
+      stepPetAutoExpression(autoState, autoInput);
+      const autoPreset = autoState.activePreset;
+      const autoPresetId = autoPreset ? autoPreset.id : null;
+      if (autoPresetId !== miniStageAutoExpressionIdRef.current) {
+        miniStageAutoExpressionIdRef.current = autoPresetId;
+        setMiniStageAutoExpressionId(autoPresetId);
+      }
+      if (ownedElsewhere) {
+        clearPetAutoExpressionOverlay(miniStageAutoOverlayRef.current);
+        return finalParams;
+      }
+      // PiP-only render overlay on a copy: manual pose, undo history, OBS and exports stay untouched.
+      return renderPetAutoExpressionOverlay(
+        miniStageAutoShownRef.current,
+        finalParams,
+        workingParams,
+        manualParamsRef.current,
+        miniStageAutoOverlayRef.current,
+        autoPreset?.params ?? null,
+        dt
+      );
+    },
   });
+
+  useEffect(() => {
+    miniStageAutoExpressionIdRef.current = null;
+    setMiniStageAutoExpressionId(null);
+    resetPetAutoExpressionState(miniStageAutoExprStateRef.current);
+    clearPetAutoExpressionOverlay(miniStageAutoOverlayRef.current);
+  }, [activePack.id, miniStageOpen]);
+
+  const handleToggleMiniStageAutoExpression = useCallback(() => {
+    const next = !petAutoExpressionEnabledRef.current;
+    petAutoExpressionEnabledRef.current = next;
+    writePetAutoExpressionEnabled(next);
+    setPetAutoExpressionEnabled(next);
+  }, []);
 
   const clearCamera = useCallback(() => {
     cameraStartRef.current = null;
@@ -3481,7 +3589,7 @@ export function App() {
       if (
         activeExpressionRef.current !== id ||
         activeVowelRef.current !== null ||
-        Object.keys(exprPartOverridesRef.current).length ||
+        Object.keys(exprPartOverridesRef.current).length > 0 ||
         (preset && !matchesPose(preset.params))
       ) {
         pushHistory(label);
@@ -3490,6 +3598,7 @@ export function App() {
       exprPartOverridesRef.current = {};
       setExprPartOverrides({});
       setActiveExpressionId(id);
+      noteManualPetExpression(miniStageAutoExprStateRef.current);
       setActiveVowelId(null);
       if (preset) {
         targetExprRef.current = { ...preset.params };
@@ -3651,6 +3760,7 @@ export function App() {
     exprPartOverridesRef.current = {};
     setExprPartOverrides({});
     setActiveExpressionId('default');
+    noteManualPetExpression(miniStageAutoExprStateRef.current);
     setActiveVowelId('REST');
     liveParamStoreRef.current.replace(def);
     // Replacing exprPartOverrides above triggers the same immediate sync as other discrete edits.
@@ -5416,7 +5526,7 @@ export function App() {
       const onAnnotation = e.target instanceof Element && e.target.closest('[data-feedback-canvas]');
       if (e.target !== canvasRef.current && (!onAnnotation || isMobileRef.current)) return;
       e.preventDefault();
-      const factor = e.deltaY < 0 ? 1.07 : 0.93;
+      const factor = 1.07 ** wheelZoomNotches(e);
       const [fx, fy] = clientToClip(canvasRef.current ?? stage, e.clientX, e.clientY);
       setRenderOptions((prev) => zoomViewAt(prev, prev.zoom * factor, fx, fy));
     };
@@ -5715,7 +5825,7 @@ export function App() {
       if (mobileFeedback) return;
       if (shortcutsOpen && e.key === '?') {
         e.preventDefault();
-        setShortcutsOpen(false);
+        if (!e.repeat) setShortcutsOpen(false);
         return;
       }
       if (e.key === 'Escape' && (commandPaletteOpen || shortcutsOpen)) {
@@ -5762,6 +5872,11 @@ export function App() {
       }
       if (mod || e.altKey) return;
       if (e.key === ' ' && e.target instanceof Element && e.target.closest('button, [role="button"], a, summary, input')) return;
+      // One action per key press. A held Space must still suppress page scroll.
+      if (e.repeat) {
+        if (e.key === ' ') e.preventDefault();
+        return;
+      }
 
       const lower = e.key.toLowerCase();
       if (e.key === '?') {
@@ -5770,10 +5885,10 @@ export function App() {
       } else if (lower === 'm' && CHARACTER_PACKS.length > 1) {
         e.preventDefault();
         handleSelectCharacter(getNextCharacterId(targetCharacterId));
-      } else if (lower === 'r' && !e.repeat) {
+      } else if (lower === 'r') {
         e.preventDefault();
         handleResetParams();
-      } else if (lower === 'c' && !e.repeat) {
+      } else if (lower === 'c') {
         e.preventDefault();
         handleCalibrate();
       } else if (lower === 'w') {
@@ -5794,14 +5909,14 @@ export function App() {
         handleToggleChrome();
       } else if (lower === 'a' && outfitAccessoryIds.length > 0) {
         e.preventDefault();
-        if (!e.repeat) handleToggleOutfitAccessories();
+        handleToggleOutfitAccessories();
       } else if (e.key === '0') {
         e.preventDefault();
         handleResetView();
       } else if (e.key === ' ') {
         e.preventDefault();
-        if (!e.repeat) handleChangeMode(trackingModeRef.current === 'demo' ? 'cursor' : 'demo');
-      } else if (!e.repeat) {
+        handleChangeMode(trackingModeRef.current === 'demo' ? 'cursor' : 'demo');
+      } else {
         const idx = parseInt(e.key, 10);
         const presets = listExpressionPresets(activePackRef.current);
         if (idx >= 1 && idx <= Math.min(9, presets.length)) {
@@ -6737,9 +6852,12 @@ export function App() {
               setActiveMotionKey(null);
             }}
             onTriggerDeclarativeExpression={(expr: DeclarativeExpressionPreset) => {
-              pushHistory(t.expressions);
+              if (activeExpressionRef.current !== expr.id || activeVowelRef.current !== null || !matchesPose(expr.params)) {
+                pushHistory(t.expressions);
+              }
               targetExprRef.current = { ...expr.params };
               setActiveExpressionId(expr.id);
+              noteManualPetExpression(miniStageAutoExprStateRef.current);
               setActiveVowelId(null);
             }}
             activeThemeKey={visibleStageTheme?.key ?? null}
@@ -6816,6 +6934,7 @@ export function App() {
                   if (found) {
                     targetExprRef.current = { ...found.params };
                     setActiveExpressionId(found.id);
+                    noteManualPetExpression(miniStageAutoExprStateRef.current);
                     return true;
                   }
                 }
@@ -7144,16 +7263,18 @@ export function App() {
             pipWindow={pipWindow}
             manifest={manifest}
             renderConfig={activePack.render}
-            partStates={effectivePartStates}
+            partStates={miniStageEffectivePartStates}
             showMeshWireframe={renderOptions.showMeshWireframe}
             head9AxisEnabled={renderOptions.head9AxisEnabled ?? true}
             customBackground={miniStageCustomBackground}
             webcamActive={webcamActive}
             cameraStarting={cameraStarting}
             faceDetected={webcamActive && telemetry.faceDetected}
+            autoExpressionEnabled={petAutoExpressionEnabled}
             renderHookRef={miniStageRenderRef}
             pipVideoRef={handlePipVideoRef}
             onToggleCamera={handleToggleCamera}
+            onToggleAutoExpression={handleToggleMiniStageAutoExpression}
             onCalibrate={handleCalibrate}
             onClose={handleRecallMiniStage}
             onPointerLookAt={handleMiniStageLookAt}

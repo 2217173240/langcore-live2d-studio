@@ -67,6 +67,27 @@ browserTest('a mode switch, another tab and the same vowel leave the original re
   assert.equal((await exportLook(other)).activeVowelId, 'I');
 });
 
+browserTest('held theme and help shortcuts fire once even when focus moves into the dialog', async (_, { page, origin }) => {
+  await page.goto(origin + '/?mode=manual');
+  await page.getByTestId('outfit-accessories-toggle').waitFor();
+  const theme = () => page.locator('html').getAttribute('data-theme');
+  const before = await theme();
+  await page.keyboard.down('d');
+  await page.keyboard.down('d');
+  await page.keyboard.up('d');
+  const guide = page.getByRole('dialog').locator('kbd').first();
+  await page.keyboard.down('?');
+  await guide.waitFor();
+  assert.notEqual(await theme(), before);
+  await page.keyboard.down('?');
+  await page.keyboard.up('?');
+  assert.ok(await guide.isVisible());
+  await page.keyboard.press('?');
+  await guide.waitFor({ state: 'hidden' });
+  await page.keyboard.press('d');
+  await page.locator('html[data-theme="' + before + '"]').waitFor();
+});
+
 browserTest('holding the outfit shortcut performs one edit and inline Undo restores the whole outfit', async (_, { page, origin }) => {
   await page.goto(origin + '/');
   const toggle = page.getByTestId('outfit-accessories-toggle');
