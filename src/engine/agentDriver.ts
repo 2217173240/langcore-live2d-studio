@@ -448,7 +448,7 @@ export class AgentDriverEngine {
     create: (ctx: AudioContext, ownsOutput: () => boolean) => T,
     options?: { hasOutputLease?: () => boolean }
   ): T {
-    if (!import.meta.env?.DEV || this.disposed || this.devPcmSource) {
+    if (this.hooks.bodyOnly || !import.meta.env?.DEV || this.disposed || this.devPcmSource) {
       throw new Error('PCM stream source is unavailable');
     }
     const ctx = this.getOrCreateAudioContext();
@@ -473,7 +473,7 @@ export class AgentDriverEngine {
   }
 
   private ownsLocalPcmOutput(): boolean {
-    return !this.disposed && !this.paused && this.devPcmPrimary &&
+    return !this.hooks.bodyOnly && !this.disposed && !this.paused && this.devPcmPrimary &&
       (this.devPcmSource?.hasOutputLease?.() ?? true) &&
       !(this.startingClipReq?.audibleOwner && !this.startingClipReq.speechInterrupted) &&
       !(this.active?.audibleOwner && !this.active.speechInterrupted && !this.active.audioEnded);
